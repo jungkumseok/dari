@@ -1,0 +1,11 @@
+{{define "content"}}
+<section class="narrow">
+<h1>Sign in to dari</h1>
+<p class="muted">{{.Domain}}</p>
+<form method="post" action="/signin">
+<label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+<label>Code from your authenticator app <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required></label>
+<button>Sign in</button>
+</form>
+</section>
+{{end}}

@@ -1,0 +1,7 @@
+{{define "content"}}
+<h1>Join command for {{.Data.Client.Label}}</h1>
+<p>Run this on the client machine, after installing dari there. The code works once, and expires in 24 hours.</p>
+<pre class="command" id="join-command">{{.Data.Command}}</pre>
+<p class="warning">This is the only time the command is shown. If it's lost, issue a new join code from the client's page.</p>
+<p><a href="/clients/{{.Data.Client.ID}}">Go to {{.Data.Client.Label}}</a></p>
+{{end}}

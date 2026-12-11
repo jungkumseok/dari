@@ -1,0 +1,22 @@
+[Unit]
+Description=dari client
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=dari
+Group=dari
+ExecStart=/usr/bin/dari client run
+Restart=always
+RestartSec=2
+StateDirectory=dari-client
+StateDirectoryMode=0700
+RuntimeDirectory=dari-client
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload >/dev/null || true
+fi
+
+if [ "$1" = "purge" ]; then
+	if command -v deb-systemd-helper >/dev/null; then
+		deb-systemd-helper purge dari-server.service dari-client.service >/dev/null || true
+	fi
+	# Purging deletes settings and state. Removing keeps both.
+	rm -rf /etc/dari /var/lib/dari-server /var/lib/dari-client
+fi
+
+exit 0

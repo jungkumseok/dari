@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>New client</h1>
+<form method="post" action="/clients/new" class="wide">
+<label>Label <input type="text" name="label" value="{{.Data.Label}}" placeholder="thinkpad" maxlength="64" required autofocus></label>
+<h2>Tunnels</h2>
+<p class="muted">Each tunnel gets its own subdomain of {{.Domain}}. A TCP tunnel also gets a public port{{with .Data.Ports}} from {{.}}{{end}}.</p>
+<table id="tunnel-rows" data-next-port="{{.Data.SuggestPort}}">
+<thead><tr><th>Subdomain</th><th>Type</th><th>Public port (TCP only)</th></tr></thead>
+<tbody>{{range .Data.Rows}}<tr class="tunnel-row">
+<td><input type="text" name="name" value="{{.Name}}" placeholder="app1" maxlength="40" autocapitalize="off" spellcheck="false"></td>
+<td><select name="kind">
+<option value="web"{{if eq .Kind "web"}} selected{{end}}>Web</option>
+<option value="passthrough"{{if eq .Kind "passthrough"}} selected{{end}}>Passthrough</option>
+<option value="tcp"{{if eq .Kind "tcp"}} selected{{end}}>TCP</option>
+</select></td>
+<td><input type="number" name="port" value="{{.Port}}" min="1" max="65535" class="port"></td>
+</tr>{{end}}</tbody>
+</table>
+<p><button type="button" class="secondary" id="add-row">Add another tunnel</button></p>
+<button>Create</button>
+</form>
+{{end}}

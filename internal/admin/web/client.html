@@ -1,0 +1,49 @@
+{{define "content"}}{{$c := .Data.Client}}
+<h1>{{$c.Label}} <span class="id">{{$c.ID}}</span></h1>
+{{with $c.KeyConflict}}<p class="warning-box" role="alert">{{keyConflictText .}}</p>{{end}}
+<dl class="facts">
+<dt>State</dt><dd><span class="state" data-client-state="{{$c.ID}}">{{clientStateText $c.State}}</span></dd>
+<dt>Version</dt><dd data-client-version="{{$c.ID}}">{{$c.Version}}</dd>
+<dt>Address</dt><dd data-client-address="{{$c.ID}}">{{$c.Address}}</dd>
+<dt>Last seen</dt><dd data-client-seen="{{$c.ID}}">{{when $c.LastSeen}}</dd>
+{{if $c.JoinPending}}<dt>Join code</dt><dd>A join code is waiting to be used.</dd>{{end}}
+</dl>
+
+<h2>Tunnels</h2>
+{{if $c.Tunnels}}<table>
+<thead><tr><th>Tunnel</th><th>Type</th><th>Public address</th><th>Endpoint</th><th>State</th><th></th></tr></thead>
+<tbody>{{range $c.Tunnels}}<tr>
+<td>{{.Name}}</td><td>{{kindText .Kind}}</td><td>{{.Address}}</td>
+<td data-tunnel-endpoint="{{.Name}}">{{.Endpoint}}</td>
+<td><span class="state" data-tunnel-state="{{.Name}}">{{stateText .State}}</span></td>
+<td class="actions">
+{{if eq .Kind "web"}}<form method="post" action="/clients/{{$c.ID}}/tunnels/{{.Name}}/passthrough" class="inline"><button class="secondary" data-confirm="Switch {{.Name}} to passthrough? Its open connections close.">Switch to passthrough</button></form>{{end}}
+{{if eq .Kind "passthrough"}}<form method="post" action="/clients/{{$c.ID}}/tunnels/{{.Name}}/web" class="inline"><button class="secondary" data-confirm="Switch {{.Name}} to web? Its open connections close.">Switch to web</button></form>{{end}}
+{{if .Disabled}}<form method="post" action="/clients/{{$c.ID}}/tunnels/{{.Name}}/enable" class="inline"><button class="secondary">Enable</button></form>
+{{else}}<form method="post" action="/clients/{{$c.ID}}/tunnels/{{.Name}}/disable" class="inline"><button class="secondary">Disable</button></form>{{end}}
+<form method="post" action="/clients/{{$c.ID}}/tunnels/{{.Name}}/remove" class="inline"><button class="danger" data-confirm="Remove {{.Name}}? Its traffic stops, and the client forgets its endpoint.">Remove</button></form>
+</td>
+</tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">No tunnels.</p>{{end}}
+
+<h3>Add a tunnel</h3>
+<form method="post" action="/clients/{{$c.ID}}/tunnels" class="row">
+<label>Subdomain <input type="text" name="name" value="{{.Data.Add.Name}}" placeholder="app4" maxlength="40" autocapitalize="off" spellcheck="false" required></label>
+<label>Type <select name="kind">
+<option value="web"{{if eq .Data.Add.Kind "web"}} selected{{end}}>Web</option>
+<option value="passthrough"{{if eq .Data.Add.Kind "passthrough"}} selected{{end}}>Passthrough</option>
+<option value="tcp"{{if eq .Data.Add.Kind "tcp"}} selected{{end}}>TCP</option>
+</select></label>
+<label>Public port (TCP only) <input type="number" name="port" value="{{.Data.Add.Port}}" min="1" max="65535" class="port"></label>
+<button>Add</button>
+</form>
+<p class="muted">The client sees a new tunnel at once. Visitors reach an app once someone runs <code>dari attach</code> on the client.</p>
+
+<h2>Client</h2>
+<div class="buttons">
+<form method="post" action="/clients/{{$c.ID}}/join-code" class="inline"><button class="secondary" data-confirm="Issue a new join code for {{$c.Label}}? The current machine keeps working until a machine joins with the new code.">Issue a join code</button></form>
+{{if eq $c.State "disabled"}}<form method="post" action="/clients/{{$c.ID}}/enable" class="inline"><button class="secondary">Enable client</button></form>
+{{else}}<form method="post" action="/clients/{{$c.ID}}/disable" class="inline"><button class="secondary" data-confirm="Disable {{$c.Label}}? Its connection closes, and its tunnels stay assigned.">Disable client</button></form>{{end}}
+<a href="/clients/{{$c.ID}}/delete" class="button danger">Delete client</a>
+</div>
+{{end}}

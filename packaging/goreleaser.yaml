@@ -1,0 +1,101 @@
+# Builds dari's .deb and .tar.gz for amd64 and arm64.
+#
+#   goreleaser release --snapshot --clean -f packaging/goreleaser.yaml
+#
+# puts them in dist/. A snapshot's version is DARI_VERSION if set.
+version: 2
+project_name: dari
+
+before:
+  hooks:
+    - go run packaging/copyright.go -check
+
+snapshot:
+  version_template: '{{ if index .Env "DARI_VERSION" }}{{ .Env.DARI_VERSION }}{{ else }}0.0.0~dev{{ end }}'
+
+builds:
+  - id: dari
+    main: ./cmd/dari
+    binary: dari
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: tarball
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info:
+      owner: root
+      group: root
+    files:
+      - src: LICENSE
+        info: {owner: root, group: root, mode: 0644}
+      - src: README.md
+        info: {owner: root, group: root, mode: 0644}
+      - src: packaging/copyright
+        dst: copyright
+        info: {owner: root, group: root, mode: 0644}
+      - src: packaging/Apache-2.0
+        dst: Apache-2.0
+        info: {owner: root, group: root, mode: 0644}
+      - src: packaging/systemd/*.service
+        dst: systemd
+        strip_parent: true
+        info: {owner: root, group: root, mode: 0644}
+
+checksum:
+  name_template: SHA256SUMS
+
+changelog:
+  disable: true
+
+release:
+  disable: true
+
+nfpms:
+  - id: deb
+    package_name: dari
+    file_name_template: "{{ .ConventionalFileName }}"
+    formats: [deb]
+    # The Debian revision: 0.1.0-1 is the first package of dari 0.1.0.
+    release: "1"
+    maintainer: Kumseok Jung <dev@jungabyte.com>
+    vendor: Kumseok Jung
+    homepage: https://github.com/jungkumseok/dari
+    license: MIT
+    section: net
+    priority: optional
+    description: |-
+      Publish services behind a hotspot or home router through your own VPS
+      dari runs on a VPS you control as the server, and on the machine with
+      the services as the client. Websites share port 443 under their own
+      host names, with certificates from Let's Encrypt, and any other TCP
+      service gets a public port. The same package serves both roles.
+    bindir: /usr/bin
+    dependencies:
+      - adduser
+    changelog: packaging/changelog.yml
+    contents:
+      - src: packaging/systemd/dari-server.service
+        dst: /usr/lib/systemd/system/dari-server.service
+        file_info: {mode: 0644}
+      - src: packaging/systemd/dari-client.service
+        dst: /usr/lib/systemd/system/dari-client.service
+        file_info: {mode: 0644}
+      - src: packaging/copyright
+        dst: /usr/share/doc/dari/copyright
+        file_info: {mode: 0644}
+    deb:
+      lintian_overrides:
+        # Go programs are statically linked; that is what lets one .deb
+        # run on every Debian and Ubuntu release.
+        - statically-linked-binary [usr/bin/dari]
+    scripts:
+      postinstall: packaging/scripts/postinst
+      preremove: packaging/scripts/prerm
+      postremove: packaging/scripts/postrm

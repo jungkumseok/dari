@@ -1,0 +1,431 @@
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/hashicorp/yamux"
+
+	"github.com/jungkumseok/dari/internal/admin"
+	"github.com/jungkumseok/dari/internal/certs"
+	"github.com/jungkumseok/dari/internal/client"
+	"github.com/jungkumseok/dari/internal/proto"
+	"github.com/jungkumseok/dari/internal/server"
+	"github.com/jungkumseok/dari/internal/store"
+)
+
+// clock is a server clock that tests can move forward.
+type clock struct{ offset atomic.Int64 }
+
+func (c *clock) now() time.Time          { return time.Now().Add(time.Duration(c.offset.Load())) }
+func (c *clock) advance(d time.Duration) { c.offset.Add(int64(d)) }
+
+// storeServer is a server with a state folder, for the step 2 tests. It can
+// be stopped and started again on the same address.
+type storeServer struct {
+	t      *testing.T
+	ca     *testCA
+	src    *certs.Files
+	dir    string
+	clock  *clock
+	ports  server.PortRange
+	logs   *syncBuffer
+	used   int // TCP ports handed out
+	addr   string
+	srv    *server.Server
+	admin  *admin.App
+	stopMu sync.Mutex
+
+	// For certificates from an ACME server: a new source for each start,
+	// and the plain HTTP address for its checks.
+	newCerts func() server.CertSource
+	certs    server.CertSource
+	httpAddr string
+	roots    *x509.CertPool // what visitors and clients trust; nil means ca's
+}
+
+// trust returns the roots that the server's certificates chain to.
+func (s *storeServer) trust() *x509.CertPool {
+	if s.roots != nil {
+		return s.roots
+	}
+	return s.ca.pool
+}
+
+// syncBuffer collects logs from several goroutines.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func newStoreServer(t *testing.T) *storeServer {
+	t.Helper()
+	return newStoreServerWith(t, nil)
+}
+
+// newStoreServerWith lets setup change the server before it first starts.
+func newStoreServerWith(t *testing.T, setup func(*storeServer)) *storeServer {
+	t.Helper()
+	ca := newCA(t, "dari test CA")
+	src, err := certs.NewStatic(ca.issue(t, domain, "*."+domain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := freePort(t)
+	s := &storeServer{
+		t: t, ca: ca, src: src, dir: t.TempDir(), clock: &clock{},
+		ports: server.PortRange{Min: p, Max: p + 9}, logs: &syncBuffer{},
+		addr: "127.0.0.1:0",
+	}
+	if setup != nil {
+		setup(s)
+	}
+	s.start()
+	t.Cleanup(s.stop)
+	return s
+}
+
+func (s *storeServer) start() {
+	s.t.Helper()
+	db, err := store.OpenServer(s.dir)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var app *admin.App
+	var src server.CertSource = s.src
+	if s.newCerts != nil {
+		s.certs = s.newCerts()
+		src = s.certs
+	}
+	srv, err := server.New(server.Config{
+		Domain:       domain,
+		HTTPSAddr:    s.addr,
+		HTTPAddr:     s.httpAddr,
+		TCPHost:      "127.0.0.1",
+		Certificates: src,
+		Admin:        http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { app.ServeHTTP(w, r) }),
+		Store:        db,
+		TCPPorts:     s.ports,
+		Now:          s.clock.now,
+		Logger:       loggerTo(s.logs),
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	app, err = admin.New(admin.Config{StateDir: s.dir, Backend: srv, Now: s.clock.now, Logger: loggerTo(s.logs)})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if err := srv.Start(); err != nil {
+		s.t.Fatal(err)
+	}
+	s.stopMu.Lock()
+	s.srv = srv
+	s.admin = app
+	s.addr = srv.Addr().String()
+	s.stopMu.Unlock()
+}
+
+func (s *storeServer) stop() {
+	s.stopMu.Lock()
+	srv := s.srv
+	s.srv = nil
+	s.stopMu.Unlock()
+	if srv == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	srv.Shutdown(ctx)
+	if m, ok := s.certs.(server.CertManager); ok {
+		m.Stop()
+	}
+}
+
+func (s *storeServer) restart() {
+	s.stop()
+	s.start()
+}
+
+// clientConfig is a client config for a machine with a new key.
+func (s *storeServer) clientConfig(clientID string) client.Config {
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	return client.Config{
+		Server:     s.addr,
+		ServerName: domain,
+		RootCAs:    s.trust(),
+		ClientID:   clientID,
+		Key:        key,
+		Logger:     testLogger(),
+	}
+}
+
+// createClient registers a client with the usual three tunnels.
+func (s *storeServer) createClient(label string) (server.ClientRecord, string) {
+	s.t.Helper()
+	port := s.ports.Min + s.used
+	s.used++
+	rec, code, err := s.srv.CreateClient(label, []server.TunnelSpec{
+		{Name: label + "-web", Kind: proto.KindWeb},
+		{Name: label + "-pass", Kind: proto.KindPassthrough},
+		{Name: label + "-tcp", Kind: proto.KindTCP, Port: port},
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return rec, code
+}
+
+func runClient(t *testing.T, cfg client.Config) *client.Client {
+	t.Helper()
+	c, err := client.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return c
+}
+
+func joinErrCode(err error) string {
+	var re *proto.RemoteError
+	if errors.As(err, &re) {
+		return re.Code
+	}
+	return ""
+}
+
+// A join code works once, and fails after use or after 24 hours.
+func TestJoinCodeOnce(t *testing.T) {
+	t.Parallel()
+	s := newStoreServer(t)
+	rec, code := s.createClient("thinkpad")
+
+	a := s.clientConfig(rec.ID)
+	res, err := client.Join(context.Background(), a, code)
+	if err != nil {
+		t.Fatalf("first join: %v", err)
+	}
+	if res.Label != "thinkpad" || len(res.Tunnels) != 3 {
+		t.Fatalf("first join: label %q, %d tunnels", res.Label, len(res.Tunnels))
+	}
+
+	// The same code from another machine fails.
+	b := s.clientConfig(rec.ID)
+	_, err = client.Join(context.Background(), b, code)
+	if joinErrCode(err) != proto.ErrJoinExpired {
+		t.Fatalf("second join with a used code: %v, want join_expired", err)
+	}
+	if want := "This join code has expired or was already used. Ask the admin for a new one."; err.Error() != want {
+		t.Fatalf("message %q, want %q", err.Error(), want)
+	}
+
+	// The first machine joining again, as after a dropped link, is fine:
+	// its key already matches the record.
+	if _, err := client.Join(context.Background(), a, code); err != nil {
+		t.Fatalf("first machine joining again: %v", err)
+	}
+
+	saved, _ := s.srv.Client(rec.ID)
+	if !bytes.Equal(saved.PublicKey, a.Key.Public().(ed25519.PublicKey)) || len(saved.JoinCodeHash) != 0 {
+		t.Fatalf("record after join: key saved %v, code hash kept %v", len(saved.PublicKey) > 0, len(saved.JoinCodeHash) > 0)
+	}
+}
+
+func TestJoinCodeExpires(t *testing.T) {
+	t.Parallel()
+	s := newStoreServer(t)
+	rec, _ := s.createClient("laptop")
+
+	s.clock.advance(24*time.Hour - time.Minute)
+	other, _ := s.srv.IssueJoinCode(rec.ID) // a fresh code, to show the clock works
+	s.clock.advance(2 * time.Minute)
+	_, err := client.Join(context.Background(), s.clientConfig(rec.ID), other)
+	if err != nil {
+		t.Fatalf("a code 2 minutes old: %v", err)
+	}
+
+	rec2, code2 := s.createClient("desktop")
+	s.clock.advance(24*time.Hour + time.Second)
+	_, err = client.Join(context.Background(), s.clientConfig(rec2.ID), code2)
+	if joinErrCode(err) != proto.ErrJoinExpired {
+		t.Fatalf("a code 24 hours old: %v, want join_expired", err)
+	}
+	// A wrong code and an unknown client get the same answer.
+	_, err = client.Join(context.Background(), s.clientConfig("zzzzzz"), proto.NewJoinCode("zzzzzz"))
+	if joinErrCode(err) != proto.ErrJoinExpired {
+		t.Fatalf("an unknown client: %v, want join_expired", err)
+	}
+}
+
+// rawSignIn runs hello, challenge and proof by hand, with sign choosing the
+// signature to send, and returns the server's answer.
+func rawSignIn(t *testing.T, s *storeServer, clientID string, sign func(cs tls.ConnectionState, nonce []byte) []byte) (*proto.Message, error) {
+	t.Helper()
+	tc, err := tls.Dial("tcp", s.addr, &tls.Config{ServerName: domain, RootCAs: s.ca.pool, NextProtos: []string{proto.ALPN}, MinVersion: tls.VersionTLS13})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tc.Close()
+	mux, err := yamux.Client(tc, proto.MuxConfig(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mux.Close()
+	st, err := mux.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetDeadline(time.Now().Add(10 * time.Second))
+	enc, dec := proto.NewEncoder(st), proto.NewDecoder(st)
+	enc.Send(&proto.Message{Type: proto.TypeHello, ClientID: clientID, Instance: "raw", Version: "test"})
+	ch, err := dec.Expect(proto.TypeChallenge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce, _ := proto.DecodeBytes(ch.Nonce)
+	enc.Send(&proto.Message{Type: proto.TypeProof, Signature: proto.EncodeBytes(sign(tc.ConnectionState(), nonce))})
+	return dec.Expect(proto.TypeWelcome)
+}
+
+// A signature replayed on a second connection is rejected.
+func TestReplayedSignature(t *testing.T) {
+	t.Parallel()
+	s := newStoreServer(t)
+	rec, code := s.createClient("thinkpad")
+	cfg := s.clientConfig(rec.ID)
+	if _, err := client.Join(context.Background(), cfg, code); err != nil {
+		t.Fatal(err)
+	}
+
+	var captured []byte
+	if _, err := rawSignIn(t, s, rec.ID, func(cs tls.ConnectionState, nonce []byte) []byte {
+		captured, _ = proto.Sign(cfg.Key, cs, nonce)
+		return captured
+	}); err != nil {
+		t.Fatalf("honest sign-in: %v", err)
+	}
+	_, err := rawSignIn(t, s, rec.ID, func(tls.ConnectionState, []byte) []byte { return captured })
+	if joinErrCode(err) != proto.ErrAuthFailed {
+		t.Fatalf("replayed signature: %v, want auth_failed", err)
+	}
+	// An unknown client ID gets the same answer as a bad signature.
+	_, err = rawSignIn(t, s, "nosuch", func(tls.ConnectionState, []byte) []byte { return captured })
+	if joinErrCode(err) != proto.ErrAuthFailed {
+		t.Fatalf("unknown client: %v, want auth_failed", err)
+	}
+}
+
+// Joining with a new code while the old machine is online replaces it,
+// and client and tunnel records survive a server restart.
+func TestJoinReplacesOldMachine(t *testing.T) {
+	t.Parallel()
+	s := newStoreServer(t)
+	rec, code := s.createClient("thinkpad")
+
+	old := s.clientConfig(rec.ID)
+	if _, err := client.Join(context.Background(), old, code); err != nil {
+		t.Fatal(err)
+	}
+	oldClient := runClient(t, old)
+	waitFor(t, 10*time.Second, "old machine connects", oldClient.Connected)
+
+	code2, err := s.srv.IssueJoinCode(rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The current key keeps working until a machine joins with the new code.
+	if !oldClient.Connected() {
+		t.Fatal("issuing a code disconnected the old machine")
+	}
+	newer := s.clientConfig(rec.ID)
+	if _, err := client.Join(context.Background(), newer, code2); err != nil {
+		t.Fatalf("joining with the new code: %v", err)
+	}
+	waitFor(t, 5*time.Second, "old machine is pushed off", func() bool { return !oldClient.Connected() })
+	waitFor(t, 10*time.Second, "old machine gets auth_failed", func() bool {
+		return strings.Contains(oldClient.Status().Problem, "key doesn't match")
+	})
+
+	app := startWebApp(t, "web")
+	newer.Endpoints = map[string]string{"thinkpad-web": endpointOf(app)}
+	newClient := runClient(t, newer)
+	waitFor(t, 10*time.Second, "new machine connects", newClient.Connected)
+	waitFor(t, 10*time.Second, "new machine's app is live", func() bool { return s.srv.TunnelState("thinkpad-web") == server.StateLive })
+
+	// Restart the server. Records come back from disk, and the new machine
+	// reconnects by itself with its tunnels.
+	s.restart()
+	waitFor(t, 15*time.Second, "new machine reconnects after a restart", func() bool { return s.srv.TunnelState("thinkpad-web") == server.StateLive })
+	got, ok := s.srv.Client(rec.ID)
+	if !ok || got.Label != "thinkpad" || !bytes.Equal(got.PublicKey, newer.Key.Public().(ed25519.PublicKey)) || got.LastSeen.IsZero() {
+		t.Fatalf("client record after restart: %+v", got)
+	}
+	status := s.srv.Status()
+	if len(status) != 1 || len(status[0].Tunnels) != 3 || status[0].State != "connected" {
+		t.Fatalf("status after restart: %+v", status)
+	}
+	if oldClient.Connected() {
+		t.Fatal("the old machine got back in after the restart")
+	}
+	files, _ := filepath.Glob(filepath.Join(s.dir, "tunnels", "*.json"))
+	if len(files) != 3 {
+		t.Fatalf("%d tunnel files on disk, want 3", len(files))
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "clients", rec.ID+".json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A name or port can't be assigned twice, and names follow the rules.
+func TestCreateClientChecks(t *testing.T) {
+	t.Parallel()
+	s := newStoreServer(t)
+	s.createClient("first")
+	cases := []struct {
+		spec server.TunnelSpec
+		want string
+	}{
+		{server.TunnelSpec{Name: "first-web"}, "already in use"},
+		{server.TunnelSpec{Name: "other", Kind: proto.KindTCP, Port: s.ports.Min}, "already in use"},
+		{server.TunnelSpec{Name: "other", Kind: proto.KindTCP, Port: 1}, "outside the allowed range"},
+		{server.TunnelSpec{Name: "Bad_Name"}, "lowercase"},
+		{server.TunnelSpec{Name: "admin"}, "reserved"},
+	}
+	for _, c := range cases {
+		_, _, err := s.srv.CreateClient("second", []server.TunnelSpec{c.spec})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: %v, want an error containing %q", c.spec, err, c.want)
+		}
+	}
+	if n := len(s.srv.Status()); n != 1 {
+		t.Fatalf("%d clients after refused attempts, want 1", n)
+	}
+}

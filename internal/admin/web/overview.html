@@ -1,0 +1,19 @@
+{{define "content"}}
+<h1>Overview</h1>
+{{with .Data.Problems}}<section class="problems">
+<h2>Problems</h2>
+<ul>{{range .}}<li>{{if .ClientID}}<a href="/clients/{{.ClientID}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}: {{.Text}}</li>{{end}}</ul>
+</section>{{end}}
+{{if not .Data.Clients}}<p>No clients yet. <a href="/clients/new">Register one.</a></p>{{end}}
+{{range .Data.Clients}}<section class="client">
+<h2><a href="/clients/{{.ID}}">{{.Label}}</a> <span class="id">{{.ID}}</span> <span class="state" data-client-state="{{.ID}}">{{clientStateText .State}}</span></h2>
+{{if .Tunnels}}<table>
+<thead><tr><th>Tunnel</th><th>Type</th><th>Public address</th><th>Endpoint</th><th>State</th></tr></thead>
+<tbody>{{range .Tunnels}}<tr>
+<td>{{.Name}}</td><td>{{kindText .Kind}}</td><td>{{.Address}}</td>
+<td data-tunnel-endpoint="{{.Name}}">{{.Endpoint}}</td>
+<td><span class="state" data-tunnel-state="{{.Name}}">{{stateText .State}}</span></td>
+</tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">No tunnels.</p>{{end}}
+</section>{{end}}
+{{end}}

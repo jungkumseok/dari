@@ -1,0 +1,28 @@
+#!/bin/sh
+set -e
+
+UNITS="dari-server.service dari-client.service"
+
+if [ "$1" = "configure" ]; then
+	# The service user. It can't log in and has no home.
+	if ! getent passwd dari >/dev/null; then
+		adduser --system --group --no-create-home --home /nonexistent --quiet dari
+	fi
+fi
+
+if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "abort-deconfigure" ] || [ "$1" = "abort-remove" ]; then
+	# The units are installed, not enabled: server setup and join enable
+	# them. Record the links that enabling makes, so that purge removes them.
+	for unit in $UNITS; do
+		deb-systemd-helper update-state "$unit" >/dev/null || true
+	done
+	if [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+		# After an upgrade, a running service restarts on the new program.
+		if [ -n "$2" ]; then
+			deb-systemd-invoke try-restart $UNITS >/dev/null || true
+		fi
+	fi
+fi
+
+exit 0
