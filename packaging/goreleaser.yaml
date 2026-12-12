@@ -2,7 +2,8 @@
 #
 #   goreleaser release --snapshot --clean -f packaging/goreleaser.yaml
 #
-# puts them in dist/. A snapshot's version is DARI_VERSION if set.
+# puts them in dist/. A snapshot's version is DARI_VERSION if set. Real
+# releases are made by .github/workflows/release.yml when a v* tag is pushed.
 version: 2
 project_name: dari
 
@@ -54,8 +55,16 @@ checksum:
 changelog:
   disable: true
 
+# Releases start as drafts. The release workflow publishes one once the
+# packages have passed their tests and the apt repository is live.
 release:
-  disable: true
+  draft: true
+  # A rerun after a failure replaces its own draft.
+  replace_existing_draft: true
+  replace_existing_artifacts: true
+  footer: |
+    Install with apt from https://apt.jungabyte.com, or download the `.deb`
+    for your machine and run `sudo apt install ./dari_*.deb`.
 
 nfpms:
   - id: deb

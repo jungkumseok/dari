@@ -1,0 +1,114 @@
+package e2e
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The apt repository that packaging/apt-repo.sh builds installs dari, and,
+// rebuilt with a newer release, upgrades it. A container builds and serves
+// the repository with a throwaway key, and one container per distribution
+// uses it as a user would. Needs the same as TestPackage, with the .debs for
+// both architectures side by side.
+func TestAptRepo(t *testing.T) {
+	deb := packageUnderTest(t)
+	debs, err := filepath.Glob(strings.Replace(deb, "_amd64.deb", "_*.deb", 1))
+	if err != nil || len(debs) < 2 {
+		t.Fatalf("want the amd64 and arm64 .debs side by side, found %v", debs)
+	}
+
+	repo := startBox(t, "debian:stable")
+	repo.sh("apt-get update -qq && apt-get install -y -q --no-install-recommends reprepro gnupg >/dev/null 2>&1")
+	repo.copy("../../packaging/apt-repo.sh", "/root/apt-repo.sh")
+	repo.sh("mkdir /root/debs")
+	for _, d := range debs {
+		repo.copy(d, "/root/debs/"+filepath.Base(d))
+	}
+	// Older packages of the same files, to upgrade from.
+	repo.sh(`cd /root/debs && mkdir ../old && for d in *.deb; do
+		dpkg-deb -R "$d" x && sed -i 's/^Version: .*/Version: 0.0.1/' x/DEBIAN/control && dpkg-deb -b x "../old/$d" >/dev/null && rm -r x
+	done`)
+	repo.sh(`gpg --batch --passphrase '' --quick-gen-key 'dari test <test@dari.invalid>' ed25519 sign never 2>&1 && gpg --batch --check-trustdb 2>&1`)
+
+	url := "http://" + repo.ip() + ":8000"
+	build := func(dir, debs string) {
+		t.Helper()
+		out := repo.sh("APT_URL=" + url + " /root/apt-repo.sh " + dir + " " + debs + " 2>&1")
+		if strings.TrimSpace(out) != "" {
+			t.Errorf("apt-repo.sh printed:\n%s", out)
+		}
+	}
+	build("/root/repo-old", "/root/old/*.deb")
+	build("/root/repo-new", "/root/debs/*.deb")
+	if _, err := repo.try("/root/apt-repo.sh /root/repo-new /root/debs/*.deb"); err == nil {
+		t.Error("apt-repo.sh wrote into a folder that wasn't empty")
+	}
+	if _, err := repo.try("/root/apt-repo.sh /root/repo-one /root/debs/*amd64.deb"); err == nil {
+		t.Error("apt-repo.sh published a repository without arm64")
+	}
+	newVersion := strings.TrimSpace(repo.sh("dpkg-deb -f /root/debs/*amd64.deb Version"))
+	index := repo.sh("cat /root/repo-new/index.html")
+	if !strings.Contains(index, "URIs: "+url+"\\n") {
+		t.Errorf("the front page doesn't give the repository's address:\n%s", index)
+	}
+	repo.sh("mkdir /srv/apt && systemd-run --unit=repo python3 -m http.server -d /srv/apt 8000")
+
+	for _, d := range distributions {
+		t.Run(d.name, func(t *testing.T) {
+			t.Parallel()
+			repo := &box{t: t, id: repo.id}
+			// Each distribution gets its own copy at its own address, so that
+			// upgrading one leaves the other's alone.
+			site := "/srv/apt/" + d.name
+			// cp -r, not -a: a published file is newer than the one it replaces.
+			repo.sh("cp -r /root/repo-old " + site)
+			base := url + "/" + d.name
+
+			b := startBox(t, d.image)
+			b.sh("apt-get update -qq && apt-get install -y -q --no-install-recommends curl >/dev/null 2>&1")
+			// The commands on the front page, as a user runs them.
+			b.sh("mkdir -p /etc/apt/keyrings && curl -fsSLo /etc/apt/keyrings/dari.asc " + base + "/dari.asc")
+			b.write("/etc/apt/sources.list.d/dari.sources",
+				"Types: deb\nURIs: "+base+"\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/dari.asc\n")
+			update := func() {
+				t.Helper()
+				out := b.sh("apt-get update 2>&1")
+				if strings.Contains(out, "W:") || strings.Contains(out, "E:") {
+					t.Errorf("apt-get update complained:\n%s", out)
+				}
+			}
+			update()
+			b.sh("apt-get install -y -q dari 2>&1")
+			if v := strings.TrimSpace(b.sh("dpkg-query -W -f '${Version}' dari")); v != "0.0.1" {
+				t.Fatalf("installed %q, want 0.0.1", v)
+			}
+
+			// A new release replaces the repository's contents.
+			repo.sh("rm -rf " + site + " && cp -r /root/repo-new " + site)
+			update()
+			out := b.sh("apt-get upgrade -y -q 2>&1")
+			if v := strings.TrimSpace(b.sh("dpkg-query -W -f '${Version}' dari")); v != newVersion {
+				t.Errorf("after upgrade: %q, want %q\n%s", v, newVersion, out)
+			}
+			if out := strings.TrimSpace(b.sh("apt-cache madison dari")); strings.Count(out, "\n") != 0 {
+				t.Errorf("the repository should hold only the newest release:\n%s", out)
+			}
+			b.sh("dari version")
+
+			// A repository signed by another key is refused.
+			repo.sh(`cp -a ` + site + ` ` + site + `-forged && cd ` + site + `-forged &&
+				GNUPGHOME=$(mktemp -d) && export GNUPGHOME &&
+				gpg --batch --passphrase '' --quick-gen-key 'forger <f@dari.invalid>' ed25519 sign never 2>/dev/null &&
+				cd dists/stable && rm InRelease Release.gpg && gpg --batch --clearsign -o InRelease Release`)
+			b.sh("sed -i 's#^URIs: .*#URIs: " + base + "-forged#' /etc/apt/sources.list.d/dari.sources")
+			out, _ = b.try("apt-get update 2>&1")
+			if !strings.Contains(out, "E:") && !strings.Contains(out, "W:") {
+				t.Errorf("apt-get update didn't object to a repository signed by another key:\n%s", out)
+			}
+			if madison := b.sh("apt-cache madison dari"); strings.Contains(madison, "-forged") {
+				t.Errorf("apt uses a repository signed by another key:\n%s", madison)
+			}
+		})
+	}
+}

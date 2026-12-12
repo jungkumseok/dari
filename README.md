@@ -13,6 +13,20 @@ tested here with a real Nginx, but not yet on a VPS. Commands: `server setup`, `
 `server reset-admin`, `join`, `attach`, `detach`, `list`, `leave`,
 `client run` and `version`.
 
+## Installing
+
+On Debian or Ubuntu, from the apt repository:
+
+```bash
+sudo curl -fsSLo /etc/apt/keyrings/dari.asc https://apt.jungabyte.com/dari.asc
+printf 'Types: deb\nURIs: https://apt.jungabyte.com\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/dari.asc\n' | sudo tee /etc/apt/sources.list.d/dari.sources
+sudo apt update && sudo apt install dari
+```
+
+`apt upgrade` then brings new releases. Or download the `.deb` for your
+machine from the [releases](https://github.com/jungkumseok/dari/releases) and
+run `sudo apt install ./dari_*.deb`.
+
 ## Building and testing
 
 Go 1.25 or newer.
@@ -54,8 +68,9 @@ internal/client/     connection loop, sign-in, joining, tunnels, forwarding
 internal/store/      atomic JSON records, admin account and activity log; the client's identity and tunnels
 internal/control/    local socket between commands and a running service
 internal/certs/      CertMagic setup and certificate-file mode
-packaging/           service units, package scripts, GoReleaser config; see packaging/README.md
+packaging/           service units, package scripts, GoReleaser config, apt repository script; see packaging/README.md
 test/e2e/            end-to-end tests that run both roles, and Nginx
+.github/workflows/   release workflow
 ```
 
 `internal/client` and `internal/proto` use nothing specific to Linux.
