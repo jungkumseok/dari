@@ -63,7 +63,7 @@ release:
   replace_existing_draft: true
   replace_existing_artifacts: true
   footer: |
-    Install with apt from https://apt.jungabyte.com, or download the `.deb`
+    Install with apt from https://apt.jungabyte.com/dari, or download the `.deb`
     for your machine and run `sudo apt install ./dari_*.deb`.
 
 nfpms:

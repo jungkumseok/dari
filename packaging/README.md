@@ -3,7 +3,7 @@
 dari ships as one `.deb` (and a `.tar.gz`) for amd64 and arm64, built by
 GoReleaser. The same package serves both roles. Each release is attached to
 a GitHub Release and published in the signed apt repository at
-https://apt.jungabyte.com.
+https://apt.jungabyte.com/dari.
 
 ```text
 packaging/
@@ -121,16 +121,19 @@ These are done once, by the repository owner:
   Keep a backup of `gpg --armor --export-secret-keys KEY_ID` offline, for
   example in a password manager. If it is lost, every user has to install a
   new key by hand. The workflow refuses to publish with a key that differs
-  from the one already at https://apt.jungabyte.com/dari.asc.
+  from the one already at https://apt.jungabyte.com/dari/dari.asc.
 - **The `APT_SIGNING_KEY` secret.** In the GitHub repository's Settings →
   Secrets and variables → Actions, add the output of
   `gpg --armor --export-secret-keys KEY_ID`. The key has no passphrase,
   since the workflow can't type one; the secret store and the offline backup
   protect it instead.
-- **GitHub Pages.** In Settings → Pages, set Source to GitHub Actions and
-  the custom domain to `apt.jungabyte.com`, then tick Enforce HTTPS once the
-  certificate is ready. In DNS, add a `CNAME` record from `apt.jungabyte.com`
-  to `jungkumseok.github.io`.
+- **GitHub Pages.** `apt.jungabyte.com` is the custom domain of the
+  account's user site, the `jungkumseok.github.io` repository. Every project
+  site of the account without a domain of its own appears under it, so this
+  repository's Pages site is served at `apt.jungabyte.com/dari`, and other
+  packages can sit beside it. In this repository's Settings → Pages, set
+  Source to GitHub Actions and leave the custom domain empty. In DNS, the
+  `CNAME` record for `apt.jungabyte.com` points to `jungkumseok.github.io`.
 - **The `github-pages` environment.** In Settings → Environments →
   github-pages → Deployment branches and tags, add a tag rule for `v*`.
   Without it, Pages refuses deployments from tags.

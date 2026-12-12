@@ -18,8 +18,8 @@ tested here with a real Nginx, but not yet on a VPS. Commands: `server setup`, `
 On Debian or Ubuntu, from the apt repository:
 
 ```bash
-sudo curl -fsSLo /etc/apt/keyrings/dari.asc https://apt.jungabyte.com/dari.asc
-printf 'Types: deb\nURIs: https://apt.jungabyte.com\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/dari.asc\n' | sudo tee /etc/apt/sources.list.d/dari.sources
+sudo curl -fsSLo /etc/apt/keyrings/dari.asc https://apt.jungabyte.com/dari/dari.asc
+printf 'Types: deb\nURIs: https://apt.jungabyte.com/dari\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/dari.asc\n' | sudo tee /etc/apt/sources.list.d/dari.sources
 sudo apt update && sudo apt install dari
 ```
 

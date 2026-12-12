@@ -16,7 +16,7 @@ if [ $# -lt 2 ]; then
 fi
 out=$1
 shift
-url=${APT_URL:-https://apt.jungabyte.com}
+url=${APT_URL:-https://apt.jungabyte.com/dari}
 
 key=${APT_SIGNING_KEY_ID:-}
 if [ -z "$key" ]; then
