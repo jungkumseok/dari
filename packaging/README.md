@@ -20,6 +20,7 @@ packaging/
   Apache-2.0                 the Apache License's text, for the .tar.gz
   copyright.go               writes copyright and Apache-2.0 from Go's module cache
   apt-repo.sh                builds the signed apt repository from released .debs
+  install.sh                 the one-line installer, published beside the repository
 ```
 
 `.github/workflows/release.yml` runs it all when a version tag is pushed.
@@ -51,7 +52,8 @@ upstream contact in `copyright.go`; change all three together.
 the `.deb` in Debian stable and Ubuntu LTS containers running systemd, and
 `TestPackageLintian` runs lintian. `TestAptRepo` builds the apt repository
 with `apt-repo.sh` and a throwaway key, then installs from it and upgrades
-from it in both distributions, as a user would. It needs the arm64 `.deb`
+from it as a user with sudo would: with `install.sh` on Debian, and with the
+front page's manual commands on Ubuntu. It needs the arm64 `.deb`
 beside the amd64 one, as `dist/` has them. All three need Docker and network
 access for apt, and run privileged containers, which systemd needs:
 
@@ -99,8 +101,9 @@ steps with a snapshot version, and nothing published.
 
 `apt-repo.sh` builds it from scratch on every release with reprepro, so it
 holds only the newest version. The layout is suite `stable`, component
-`main`, and amd64 and arm64, plus `dari.asc` (the public key) and a front
-page with the install commands. It is never committed to this source tree.
+`main`, and amd64 and arm64, plus `dari.asc` (the public key), `install.sh`
+with the repository's address filled in, and a front page with the install
+commands. It is never committed to this source tree.
 
 To build one by hand, with the signing key in the GnuPG keyring:
 

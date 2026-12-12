@@ -6,8 +6,8 @@
 #
 # It signs with APT_SIGNING_KEY_ID, a key fingerprint, or with the only
 # secret key in the GnuPG keyring when that is unset. APT_URL is the address
-# the repository is published at, for the install commands on its front
-# page. Needs reprepro and gpg.
+# the repository is published at, for install.sh and the install commands on
+# the front page. Needs reprepro and gpg.
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
@@ -61,6 +61,13 @@ done
 
 gpg --batch --quiet --no-auto-check-trustdb --armor --export "$key" >"$out/dari.asc"
 
+# install.sh, with this repository's address.
+sed "s#^\turl=https://.*#\turl=$url#" "$(dirname "$0")/install.sh" >"$out/install.sh"
+if ! grep -qxF "	url=$url" "$out/install.sh"; then
+	echo "$0: couldn't set the address in install.sh" >&2
+	exit 1
+fi
+
 cat >"$out/index.html" <<EOF
 <!doctype html>
 <meta charset="utf-8">
@@ -68,6 +75,11 @@ cat >"$out/index.html" <<EOF
 <h1>dari apt repository</h1>
 <p>To install dari on Debian or Ubuntu:</p>
 <pre>
+curl -fsSL $url/install.sh | sh
+</pre>
+<p>The <a href="install.sh">script</a> adds this repository to apt and installs dari. To do the same by hand:</p>
+<pre>
+sudo mkdir -p /etc/apt/keyrings
 sudo curl -fsSLo /etc/apt/keyrings/dari.asc $url/dari.asc
 printf 'Types: deb\nURIs: $url\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/dari.asc\n' | sudo tee /etc/apt/sources.list.d/dari.sources
 sudo apt update &amp;&amp; sudo apt install dari

@@ -15,9 +15,17 @@ tested here with a real Nginx, but not yet on a VPS. Commands: `server setup`, `
 
 ## Installing
 
-On Debian or Ubuntu, from the apt repository:
+On Debian or Ubuntu, amd64 or arm64:
 
 ```bash
+curl -fsSL https://apt.jungabyte.com/dari/install.sh | sh
+```
+
+The script, [packaging/install.sh](packaging/install.sh), adds dari's apt
+repository and installs dari. To do the same by hand:
+
+```bash
+sudo mkdir -p /etc/apt/keyrings
 sudo curl -fsSLo /etc/apt/keyrings/dari.asc https://apt.jungabyte.com/dari/dari.asc
 printf 'Types: deb\nURIs: https://apt.jungabyte.com/dari\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/dari.asc\n' | sudo tee /etc/apt/sources.list.d/dari.sources
 sudo apt update && sudo apt install dari

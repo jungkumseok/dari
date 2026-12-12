@@ -1,7 +1,9 @@
 package e2e
 
 import (
+	"html"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -9,8 +11,9 @@ import (
 // The apt repository that packaging/apt-repo.sh builds installs dari, and,
 // rebuilt with a newer release, upgrades it. A container builds and serves
 // the repository with a throwaway key, and one container per distribution
-// uses it as a user would. Needs the same as TestPackage, with the .debs for
-// both architectures side by side.
+// uses it as a user would: on Debian with install.sh, on Ubuntu with the
+// manual commands from the front page. Needs the same as TestPackage, with
+// the .debs for both architectures side by side.
 func TestAptRepo(t *testing.T) {
 	deb := packageUnderTest(t)
 	debs, err := filepath.Glob(strings.Replace(deb, "_amd64.deb", "_*.deb", 1))
@@ -21,6 +24,7 @@ func TestAptRepo(t *testing.T) {
 	repo := startBox(t, "debian:stable")
 	repo.sh("apt-get update -qq && apt-get install -y -q --no-install-recommends reprepro gnupg >/dev/null 2>&1")
 	repo.copy("../../packaging/apt-repo.sh", "/root/apt-repo.sh")
+	repo.copy("../../packaging/install.sh", "/root/install.sh")
 	repo.sh("mkdir /root/debs")
 	for _, d := range debs {
 		repo.copy(d, "/root/debs/"+filepath.Base(d))
@@ -30,66 +34,88 @@ func TestAptRepo(t *testing.T) {
 		dpkg-deb -R "$d" x && sed -i 's/^Version: .*/Version: 0.0.1/' x/DEBIAN/control && dpkg-deb -b x "../old/$d" >/dev/null && rm -r x
 	done`)
 	repo.sh(`gpg --batch --passphrase '' --quick-gen-key 'dari test <test@dari.invalid>' ed25519 sign never 2>&1 && gpg --batch --check-trustdb 2>&1`)
+	newVersion := strings.TrimSpace(repo.sh("dpkg-deb -f /root/debs/*amd64.deb Version"))
 
-	url := "http://" + repo.ip() + ":8000"
-	build := func(dir, debs string) {
-		t.Helper()
-		out := repo.sh("APT_URL=" + url + " /root/apt-repo.sh " + dir + " " + debs + " 2>&1")
-		if strings.TrimSpace(out) != "" {
-			t.Errorf("apt-repo.sh printed:\n%s", out)
-		}
-	}
-	build("/root/repo-old", "/root/old/*.deb")
-	build("/root/repo-new", "/root/debs/*.deb")
-	if _, err := repo.try("/root/apt-repo.sh /root/repo-new /root/debs/*.deb"); err == nil {
+	repo.sh("/root/apt-repo.sh /root/check /root/debs/*.deb")
+	if _, err := repo.try("/root/apt-repo.sh /root/check /root/debs/*.deb"); err == nil {
 		t.Error("apt-repo.sh wrote into a folder that wasn't empty")
 	}
-	if _, err := repo.try("/root/apt-repo.sh /root/repo-one /root/debs/*amd64.deb"); err == nil {
+	if _, err := repo.try("/root/apt-repo.sh /root/check-amd64 /root/debs/*amd64.deb"); err == nil {
 		t.Error("apt-repo.sh published a repository without arm64")
 	}
-	newVersion := strings.TrimSpace(repo.sh("dpkg-deb -f /root/debs/*amd64.deb Version"))
-	index := repo.sh("cat /root/repo-new/index.html")
-	if !strings.Contains(index, "URIs: "+url+"\\n") {
-		t.Errorf("the front page doesn't give the repository's address:\n%s", index)
-	}
 	repo.sh("mkdir /srv/apt && systemd-run --unit=repo python3 -m http.server -d /srv/apt 8000")
+	url := "http://" + repo.ip() + ":8000"
 
 	for _, d := range distributions {
 		t.Run(d.name, func(t *testing.T) {
 			t.Parallel()
 			repo := &box{t: t, id: repo.id}
-			// Each distribution gets its own copy at its own address, so that
-			// upgrading one leaves the other's alone.
-			site := "/srv/apt/" + d.name
-			// cp -r, not -a: a published file is newer than the one it replaces.
-			repo.sh("cp -r /root/repo-old " + site)
+			// Each distribution gets its own repository at its own address, so
+			// that upgrading one leaves the other's alone.
 			base := url + "/" + d.name
-
-			b := startBox(t, d.image)
-			b.sh("apt-get update -qq && apt-get install -y -q --no-install-recommends curl >/dev/null 2>&1")
-			// The commands on the front page, as a user runs them.
-			b.sh("mkdir -p /etc/apt/keyrings && curl -fsSLo /etc/apt/keyrings/dari.asc " + base + "/dari.asc")
-			b.write("/etc/apt/sources.list.d/dari.sources",
-				"Types: deb\nURIs: "+base+"\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/dari.asc\n")
-			update := func() {
+			site := "/srv/apt/" + d.name
+			build := func(dir, debs string) {
 				t.Helper()
-				out := b.sh("apt-get update 2>&1")
-				if strings.Contains(out, "W:") || strings.Contains(out, "E:") {
-					t.Errorf("apt-get update complained:\n%s", out)
+				out := repo.sh("APT_URL=" + base + " /root/apt-repo.sh " + dir + " " + debs + " 2>&1")
+				if strings.TrimSpace(out) != "" {
+					t.Errorf("apt-repo.sh printed:\n%s", out)
 				}
 			}
-			update()
-			b.sh("apt-get install -y -q dari 2>&1")
-			if v := strings.TrimSpace(b.sh("dpkg-query -W -f '${Version}' dari")); v != "0.0.1" {
-				t.Fatalf("installed %q, want 0.0.1", v)
+			old, cur := "/root/"+d.name+"-old", "/root/"+d.name+"-new"
+			build(old, "/root/old/*.deb")
+			build(cur, "/root/debs/*.deb")
+			// cp -r, not -a: a published file is newer than the one it replaces.
+			repo.sh("cp -r " + old + " " + site)
+
+			// The front page's two ways to install: the one-line install.sh,
+			// and the same by hand.
+			var steps []string
+			for _, m := range regexp.MustCompile(`(?s)<pre>\n(.*?)</pre>`).FindAllStringSubmatch(repo.sh("cat "+site+"/index.html"), -1) {
+				steps = append(steps, html.UnescapeString(m[1]))
+			}
+			if len(steps) != 2 || !strings.Contains(steps[0], base+"/install.sh") || !strings.Contains(steps[1], "URIs: "+base+"\\n") {
+				t.Fatalf("the front page doesn't give the commands for %s:\n%q", base, steps)
+			}
+			install := steps[0]
+			if d.name != "debian" {
+				install = steps[1]
 			}
 
-			// A new release replaces the repository's contents.
-			repo.sh("rm -rf " + site + " && cp -r /root/repo-new " + site)
-			update()
-			out := b.sh("apt-get upgrade -y -q 2>&1")
-			if v := strings.TrimSpace(b.sh("dpkg-query -W -f '${Version}' dari")); v != newVersion {
-				t.Errorf("after upgrade: %q, want %q\n%s", v, newVersion, out)
+			// A user with sudo, as on a fresh machine.
+			b := startBox(t, d.image)
+			b.sh("apt-get update -qq && apt-get install -y -q --no-install-recommends curl sudo >/dev/null 2>&1")
+			b.sh("useradd -m user && echo 'user ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/user")
+			b.write("/home/user/install", install)
+			// yes answers apt's "Continue?", as the user at a terminal would.
+			asUser := func(script string) string {
+				t.Helper()
+				return b.sh("su - user -c 'yes | sh -e " + script + "' 2>&1")
+			}
+			version := func() string {
+				return strings.TrimSpace(b.sh("dpkg-query -W -f '${Version}' dari"))
+			}
+			out := asUser("/home/user/install")
+			if v := version(); v != "0.0.1" {
+				t.Fatalf("installed %q, want 0.0.1\n%s", v, out)
+			}
+			if strings.Contains(out, "W:") || strings.Contains(out, "E:") {
+				t.Errorf("installing printed warnings:\n%s", out)
+			}
+			if d.name == "debian" && !strings.Contains(out, "sudo dari join SERVER CODE") {
+				t.Errorf("install.sh didn't say what to do next:\n%s", out)
+			}
+
+			// A new release replaces the repository's contents. install.sh run
+			// again upgrades, and so does apt.
+			repo.sh("rm -rf " + site + " && cp -r " + cur + " " + site)
+			upgrade := "sudo apt-get update && sudo apt-get upgrade -y"
+			if d.name == "debian" {
+				upgrade = install
+			}
+			b.write("/home/user/upgrade", upgrade)
+			out = asUser("/home/user/upgrade")
+			if v := version(); v != newVersion {
+				t.Errorf("after upgrading: %q, want %q\n%s", v, newVersion, out)
 			}
 			if out := strings.TrimSpace(b.sh("apt-cache madison dari")); strings.Count(out, "\n") != 0 {
 				t.Errorf("the repository should hold only the newest release:\n%s", out)
