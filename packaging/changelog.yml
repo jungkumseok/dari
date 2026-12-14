@@ -1,5 +1,13 @@
 # The package's changelog, in chglog's format; nfpm turns it into
 # /usr/share/doc/dari/changelog.gz. Add an entry for each release.
+- semver: 0.1.1-1
+  date: 2026-12-14T00:00:00Z
+  packager: Kumseok Jung <dev@jungabyte.com>
+  changes:
+    - note: "server setup: --listen picks dari's address behind Nginx, in place of 127.0.0.1:8443, and later runs keep it."
+  deb:
+    distributions: [unstable]
+    urgency: medium
 - semver: 0.1.0-1
   date: 2026-12-11T00:00:00Z
   packager: Kumseok Jung <dev@jungabyte.com>
