@@ -221,7 +221,7 @@ proxy_protocol = false
 func startServerRun(t *testing.T, bin, root string, peb *pebble) *syncBuffer {
 	t.Helper()
 	logs := &syncBuffer{}
-	cmd := exec.Command(bin, "server", "run", "--root-dir", root, "--acme-ca", peb.url, "--acme-roots", peb.rootsFile)
+	cmd := exec.Command(bin, "server", "run", "--root-dir", root, "--acme-ca", peb.url, "--acme-roots", peb.rootsFile, "--debug")
 	cmd.Stdout, cmd.Stderr = logs, logs
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

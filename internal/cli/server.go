@@ -96,12 +96,19 @@ func serverRunCmd(e *env) *cobra.Command {
 	// For tests only, with --root-dir: another ACME directory and the root
 	// certificate it is served under.
 	var acmeCA, acmeRoots string
+	// debug also logs failed TLS handshakes and connections dropped before
+	// one. It is hidden: they are mostly scanners and noise.
+	var debug bool
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Runs in the foreground. The service uses this",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+			level := slog.LevelInfo
+			if debug {
+				level = slog.LevelDebug
+			}
+			log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 			st, ports, err := loadServerSettings(e.serverConfig())
 			if err != nil {
 				return err
@@ -208,6 +215,8 @@ func serverRunCmd(e *env) *cobra.Command {
 	cmd.Flags().StringVar(&acmeRoots, "acme-roots", "", "PEM file of the ACME directory's roots (tests only)")
 	cmd.Flags().MarkHidden("acme-ca")
 	cmd.Flags().MarkHidden("acme-roots")
+	cmd.Flags().BoolVar(&debug, "debug", false, "also log failed TLS handshakes")
+	cmd.Flags().MarkHidden("debug")
 	return cmd
 }
 

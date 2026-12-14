@@ -102,7 +102,9 @@ func streamModule(t *testing.T, bin string) string {
 }
 
 func (n *nginx) write(conf string) {
-	full := fmt.Sprintf("%spid %s;\nevents {}\n%s", n.module, filepath.Join(n.dir, "nginx.pid"), conf)
+	// At info level the log also has each stream session's end, which
+	// shows where a failed connection went.
+	full := fmt.Sprintf("%spid %s;\nerror_log %s info;\nevents {}\n%s", n.module, filepath.Join(n.dir, "nginx.pid"), filepath.Join(n.dir, "logs/error.log"), conf)
 	if err := os.WriteFile(filepath.Join(n.dir, "nginx.conf"), []byte(full), 0o644); err != nil {
 		n.t.Fatal(err)
 	}
@@ -262,7 +264,10 @@ func TestNginxMode(t *testing.T) {
 	lockACME(t)
 	peb := startPebble(t, pubHTTP, pub, d.addr)
 	logs := startServerRun(t, bin, root, peb)
-	waitFor(t, 30*time.Second, "certificates for the server and "+web1, func() bool {
+	// A failed check is tried again after a minute, so this allows one.
+	// It happened once on GitHub's runner, where the first check through
+	// Nginx failed and the second passed; the logs then didn't say why.
+	waitFor(t, 90*time.Second, "certificates for the server and "+web1, func() bool {
 		st := serverStatus(bin, root)
 		return strings.Contains(st, "laptop (") && !strings.Contains(st, "Certificates:")
 	})

@@ -40,6 +40,7 @@ func (s *Server) sortConn(c net.Conn) {
 	c.SetReadDeadline(time.Now().Add(helloTimeout))
 	name, hello, err := readServerName(c)
 	if err != nil || name == "" {
+		s.log.Debug("connection closed before a TLS ClientHello with a host name", "remote", c.RemoteAddr().String(), "error", err)
 		c.Close()
 		return
 	}
