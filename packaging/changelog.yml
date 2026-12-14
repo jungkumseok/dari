@@ -1,11 +1,17 @@
 # The package's changelog, in chglog's format; nfpm turns it into
 # /usr/share/doc/dari/changelog.gz. Add an entry for each release.
 - semver: 0.2.0-1
-  date: 2026-12-14T00:00:00Z
+  # Later than the last entry's date, which lintian requires.
+  date: 2026-12-14T17:00:00Z
   packager: Kumseok Jung <dev@jungabyte.com>
+  # Each note is one line of the Debian changelog; lintian wants lines of
+  # at most 80 characters, with "  * " in front.
   changes:
-    - note: "A client can join several servers. join adds one without dropping the others, leave SERVER leaves one, and attach, detach and list take --server."
-    - note: "The client's files move into /var/lib/dari-client/servers/SERVER/ when the upgraded service starts, keeping its key, so nobody joins again. Going back to 0.1 after that isn't supported: 0.1 doesn't find the moved files."
+    - note: A client can join several servers, each with its own key.
+    - note: "join adds a server without dropping the others; leave SERVER leaves one."
+    - note: "attach, detach and list take --server for a name on two servers."
+    - note: "The upgraded client moves its files into servers/ under its state folder."
+    - note: "It keeps its key, so nobody joins again. 0.1 can't read the moved files."
   deb:
     distributions: [unstable]
     urgency: medium
