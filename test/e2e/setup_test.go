@@ -200,6 +200,12 @@ proxy_protocol = false
 		t.Fatalf("setup while the server runs: %v\n%s\nserver logs:\n%s", err, out, logs.String())
 	}
 
+	// --listen is only for running behind Nginx.
+	out, err = runInteractive(t, bin, append(args, "--listen", "127.0.0.1:8444"), nil)
+	if err == nil || !strings.Contains(out, "--listen is for running behind Nginx") {
+		t.Fatalf("standalone setup with --listen: %v\n%s", err, out)
+	}
+
 	// Another program on the port stops setup, and is named.
 	ln := listenLocal(t)
 	blocked := append([]string{}, args...)

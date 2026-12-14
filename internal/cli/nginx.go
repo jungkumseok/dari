@@ -19,7 +19,12 @@ type nginxParams struct {
 // block that sorts port 443 by name, the change to existing sites, and the
 // port 80 server for dari's names.
 func nginxConfig(p nginxParams) string {
-	p.Existing = cmp(p.Existing, nginxExisting)
+	if p.Existing == "" {
+		p.Existing = nginxExisting
+		if p.Dari == nginxExisting { // with --listen 127.0.0.1:9443
+			p.Existing = "127.0.0.1:9444"
+		}
+	}
 	p.HTTPS = cmp(p.HTTPS, "443")
 	p.HTTP = cmp(p.HTTP, "80")
 	re := strings.ReplaceAll(p.Domain, ".", `\.`)

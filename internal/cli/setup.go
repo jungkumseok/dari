@@ -29,14 +29,14 @@ import (
 const (
 	standaloneHTTPS = ":443"
 	standaloneHTTP  = ":80"
-	nginxHTTPS      = "127.0.0.1:8443"
+	nginxHTTPS      = "127.0.0.1:8443" // unless --listen says otherwise
 	nginxExisting   = "127.0.0.1:9443" // where existing sites move to
 	defaultTCPPorts = "20000-20099"
 )
 
 type setupFlags struct {
-	domain, email, tcpPorts string
-	behindNginx             bool
+	domain, email, tcpPorts, listen string
+	behindNginx                     bool
 	// For tests only, with --root-dir: the port to look at in place of
 	// 443, the listen addresses to write, and the DNS server to ask.
 	publicHTTPS, httpsAddr, httpAddr, dnsServer string
@@ -45,11 +45,14 @@ type setupFlags struct {
 func serverSetupCmd(e *env) *cobra.Command {
 	var f setupFlags
 	cmd := &cobra.Command{
-		Use:   "setup --domain D [--email E] [--behind-nginx] [--tcp-ports RANGE]",
+		Use:   "setup --domain D [--email E] [--behind-nginx [--listen ADDR]] [--tcp-ports RANGE]",
 		Short: "First-time setup",
 		Long: `First-time setup. It checks port 443 and DNS, creates the admin account,
 writes /etc/dari/server.toml, and starts the server service. Running it again
-is safe: it keeps the admin account and any settings it has no flag for.`,
+is safe: it keeps the admin account and any settings it has no flag for.
+
+Behind Nginx, dari takes Nginx's connections on 127.0.0.1:8443. --listen
+picks another address on this machine, such as 127.0.0.1:8444.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := e.requireRoot(); err != nil {
@@ -58,6 +61,11 @@ is safe: it keeps the admin account and any settings it has no flag for.`,
 			if (f.publicHTTPS != "" || f.httpsAddr != "" || f.httpAddr != "" || f.dnsServer != "") && !e.testMode() {
 				return errors.New("--public-https, --https-addr, --http-addr and --dns-server are for tests only")
 			}
+			if cmd.Flags().Changed("listen") {
+				if err := checkListen(f.listen); err != nil {
+					return fmt.Errorf("--listen: %w", err)
+				}
+			}
 			return runSetup(e, cmd, f)
 		},
 	}
@@ -65,6 +73,7 @@ is safe: it keeps the admin account and any settings it has no flag for.`,
 	fl.StringVar(&f.domain, "domain", "", "the server's name, such as tunnel.example.com")
 	fl.StringVar(&f.email, "email", "", "sent to Let's Encrypt, which uses it for urgent notices")
 	fl.BoolVar(&f.behindNginx, "behind-nginx", false, "run behind Nginx on port 443")
+	fl.StringVar(&f.listen, "listen", "", `behind Nginx, the address on this machine where dari takes Nginx's connections (default "`+nginxHTTPS+`", or the address set before)`)
 	fl.StringVar(&f.tcpPorts, "tcp-ports", "", `public ports for TCP tunnels, such as "20000-20099", or "" for none (default "`+defaultTCPPorts+`")`)
 	fl.StringVar(&f.publicHTTPS, "public-https", "", "the address to look at in place of :443 (tests only)")
 	fl.StringVar(&f.httpsAddr, "https-addr", "", "HTTPS listen address (tests only)")
@@ -114,13 +123,27 @@ func runSetup(e *env, cmd *cobra.Command, f setupFlags) error {
 		return fmt.Errorf("--tcp-ports: %w", err)
 	}
 
+	// Behind Nginx, dari listens on an address of this machine: the one set
+	// before, unless --listen changes it.
+	wasNginx := existing && st.Listen.ProxyProtocol
+	listen := cmp(f.httpsAddr, f.listen)
+	if listen == "" && wasNginx {
+		if err := checkListen(st.Listen.HTTPS); err != nil {
+			return fmt.Errorf("%s: https under [listen]: %w\nFix the file, or run setup again with --listen", e.serverConfig(), err)
+		}
+		listen = st.Listen.HTTPS
+	}
+	listen = cmp(listen, nginxHTTPS)
+
 	// 1. Port 443.
-	nginx, err := chooseMode(e, in, out, f, existing && st.Listen.ProxyProtocol)
+	nginx, err := chooseMode(e, in, out, f, wasNginx, listen)
 	if err != nil {
 		return err
 	}
 	if nginx {
-		st.Listen.HTTPS, st.Listen.HTTP, st.Listen.ProxyProtocol = cmp(f.httpsAddr, nginxHTTPS), "", true
+		st.Listen.HTTPS, st.Listen.HTTP, st.Listen.ProxyProtocol = listen, "", true
+	} else if f.listen != "" {
+		return errors.New("--listen is for running behind Nginx, and port 443 is free, so dari would listen on it itself. To set dari up behind Nginx anyway, add --behind-nginx")
 	} else {
 		st.Listen.HTTPS, st.Listen.HTTP, st.Listen.ProxyProtocol = cmp(f.httpsAddr, standaloneHTTPS), cmp(f.httpAddr, standaloneHTTP), false
 	}
@@ -186,11 +209,26 @@ func runSetup(e *env, cmd *cobra.Command, f setupFlags) error {
 	return nil
 }
 
-func cmp(a, b string) string {
-	if a != "" {
-		return a
+// cmp returns the first value that isn't empty.
+func cmp(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
 	}
-	return b
+	return ""
+}
+
+// checkListen checks an address for dari's listener behind Nginx. dari
+// believes the visitor addresses that come with each connection there, so
+// only programs on this machine may reach it. It must be an IP address, as
+// Nginx looks up names in its map only with a resolver set.
+func checkListen(addr string) error {
+	ap, err := netip.ParseAddrPort(addr)
+	if err != nil || !ap.Addr().Unmap().IsLoopback() || ap.Port() == 0 {
+		return fmt.Errorf("%q isn't a loopback address with a port, such as %s. dari trusts the visitor addresses that Nginx passes on, so only this machine may connect to it", addr, nginxHTTPS)
+	}
+	return nil
 }
 
 // checkDomain checks that a domain is a plausible host name with a dot.
@@ -213,9 +251,9 @@ func isNumeric(s string) bool {
 
 // chooseMode looks at port 443: free means standalone, Nginx means Nginx
 // mode, and anything else stops setup.
-func chooseMode(e *env, in *prompter, out io.Writer, f setupFlags, wasNginx bool) (bool, error) {
+func chooseMode(e *env, in *prompter, out io.Writer, f setupFlags, wasNginx bool, listen string) (bool, error) {
 	if f.behindNginx {
-		return true, checkFree(cmp(f.httpsAddr, nginxHTTPS), "dari's HTTPS listener behind Nginx")
+		return true, checkFree(listen, "dari's HTTPS listener behind Nginx")
 	}
 	addr := cmp(f.publicHTTPS, standaloneHTTPS)
 	owner, err := portOwner(addr)
@@ -242,7 +280,7 @@ func chooseMode(e *env, in *prompter, out io.Writer, f setupFlags, wasNginx bool
 			}
 		}
 		fmt.Fprintln(out, "dari will run behind Nginx.")
-		return true, checkFree(cmp(f.httpsAddr, nginxHTTPS), "dari's HTTPS listener behind Nginx")
+		return true, checkFree(listen, "dari's HTTPS listener behind Nginx")
 	default:
 		return false, fmt.Errorf("Port %s is in use by %s. dari needs port 443, or Nginx in front of it. Stop %s, or put it behind Nginx, then run setup again", portOf(addr), owner, owner.name)
 	}

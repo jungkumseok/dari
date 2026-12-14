@@ -160,7 +160,7 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Certificates == nil {
 		return nil, errors.New("no certificate source set")
 	}
-	if cfg.ProxyProtocol && !loopbackAddr(cfg.HTTPSAddr) {
+	if cfg.ProxyProtocol && !LoopbackAddr(cfg.HTTPSAddr) {
 		return nil, fmt.Errorf("proxy_protocol is on, so the HTTPS listener must use a loopback address such as 127.0.0.1:8443, not %q: anyone who could reach it could fake their address", cfg.HTTPSAddr)
 	}
 	if cfg.HTTPSAddr == "" {

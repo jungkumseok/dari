@@ -8,9 +8,9 @@ import (
 	"github.com/pires/go-proxyproto"
 )
 
-// loopbackAddr reports whether a listen address only takes connections from
+// LoopbackAddr reports whether a listen address only takes connections from
 // the same machine.
-func loopbackAddr(addr string) bool {
+func LoopbackAddr(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return false

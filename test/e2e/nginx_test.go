@@ -145,16 +145,37 @@ func TestNginxMode(t *testing.T) {
 	}
 	waitFor(t, 10*time.Second, "the existing site answers", func() bool { _, err := existingSite(); return err == nil })
 
-	// Setup sees Nginx on the port and offers Nginx mode.
+	// Setup sees Nginx on the port and offers Nginx mode. --listen must be
+	// an address only this machine can reach.
 	args := []string{"server", "setup", "--root-dir", root, "--domain", domain, "--tcp-ports", fmt.Sprintf("%d-%d", tcpPort, tcpPort),
-		"--public-https", fmt.Sprintf("127.0.0.1:%d", pub), "--https-addr", dariAddr, "--dns-server", d.addr}
-	out, err := runInteractive(t, bin, args, append([]answer{{"Set dari up behind it? [Y/n]", say("")}}, adminAnswers("correct horse battery")...))
+		"--public-https", fmt.Sprintf("127.0.0.1:%d", pub), "--dns-server", d.addr}
+	for _, bad := range []string{"0.0.0.0:8444", "192.0.2.1:8444", "localhost:8444", "127.0.0.1", "127.0.0.1:0"} {
+		out, err := runInteractive(t, bin, append(args, "--listen", bad), nil)
+		if err == nil || !strings.Contains(out, "isn't a loopback address with a port") {
+			t.Fatalf("setup with --listen %s: %v\n%s", bad, err, out)
+		}
+	}
+	out, err := runInteractive(t, bin, append(args, "--listen", dariAddr), append([]answer{{"Set dari up behind it? [Y/n]", say("")}}, adminAnswers("correct horse battery")...))
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	settings, _ := os.ReadFile(filepath.Join(root, "etc/dari/server.toml"))
+	settingsFile := filepath.Join(root, "etc/dari/server.toml")
+	settings, _ := os.ReadFile(settingsFile)
 	if !strings.Contains(string(settings), fmt.Sprintf("https = %q\nhttp = \"\"\nproxy_protocol = true\n", dariAddr)) {
 		t.Fatalf("server.toml in Nginx mode:\n%s", settings)
+	}
+
+	// Setup again without --listen keeps the address, and prints it in
+	// the config again.
+	again, err := runInteractive(t, bin, args, nil)
+	if err != nil {
+		t.Fatalf("second setup: %v\n%s", err, again)
+	}
+	if b, _ := os.ReadFile(settingsFile); string(b) != string(settings) {
+		t.Fatalf("the second run changed server.toml:\n%s\nfrom:\n%s", b, settings)
+	}
+	if !strings.Contains(again, "  "+dariAddr+";  # dari") {
+		t.Fatalf("second setup printed another address:\n%s", again)
 	}
 
 	// The printed config, with this test's ports in place of 443, 80 and
