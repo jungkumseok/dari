@@ -1,0 +1,132 @@
+# Publishes a release when a version tag such as v0.1.0 is pushed: runs the
+# tests, builds the packages into a draft GitHub Release, tests the packages,
+# publishes the apt repository at https://apt.jungabyte.com/dari, then publishes
+# the release.
+#
+# Started by hand from the Actions tab, it does everything up to publishing,
+# as a dry run with a snapshot version.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the draft release
+    env:
+      IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check the tag matches the package changelog
+        if: env.IS_TAG == 'true'
+        run: |
+          want="${GITHUB_REF_NAME#v}-1"
+          got=$(grep -m1 'semver:' packaging/changelog.yml | awk '{ print $3 }')
+          if [ "$got" != "$want" ]; then
+            echo "::error::packaging/changelog.yml starts with $got; add an entry for $want"
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          go vet ./...
+          go test -race -count=1 -timeout 20m ./...
+
+      - name: Pick the dry run's version
+        if: env.IS_TAG != 'true'
+        run: |
+          # The package tests upgrade from version 0.0.1, so a dry run
+          # builds the latest release's version again, not 0.0.0~dev.
+          latest=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo v0.1.0)
+          echo "DARI_VERSION=${latest#v}" >> "$GITHUB_ENV"
+
+      - name: Build the packages
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --clean -f packaging/goreleaser.yaml ${{ env.IS_TAG != 'true' && '--snapshot' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the program's version
+        if: env.IS_TAG == 'true'
+        run: |
+          got=$(dist/dari_linux_amd64_v1/dari version | head -1)
+          if [ "$got" != "dari ${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::the built program says \"$got\""
+            exit 1
+          fi
+
+      - name: Test the packages
+        run: |
+          DARI_E2E_DEB=$(ls "$PWD"/dist/dari_*_amd64.deb) go test -count=1 -v -timeout 30m ./test/e2e/ -run 'TestPackage|TestAptRepo'
+
+      - name: Build the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::error::the APT_SIGNING_KEY secret is not set"
+            exit 1
+          fi
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends reprepro
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --quiet --import
+          packaging/apt-repo.sh site dist/*.deb
+          # Users trust the key they downloaded once. A different key would
+          # make every apt update fail for them, so never publish one.
+          fpr() { gpg --batch --quiet --show-keys --with-colons "$1" | awk -F: '$1 == "fpr" { print $10; exit }'; }
+          if curl -fsSL -o live.asc https://apt.jungabyte.com/dari/dari.asc; then
+            if [ "$(fpr live.asc)" != "$(fpr site/dari.asc)" ]; then
+              echo "::error::APT_SIGNING_KEY is not the key published at https://apt.jungabyte.com/dari/dari.asc"
+              exit 1
+            fi
+          fi
+
+      - uses: actions/upload-pages-artifact@v5
+        if: env.IS_TAG == 'true'
+        with:
+          path: site
+
+  deploy:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  publish:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft release
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
