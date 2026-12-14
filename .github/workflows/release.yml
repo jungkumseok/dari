@@ -45,6 +45,10 @@ jobs:
             exit 1
           fi
 
+      - name: Install the stream module for the Nginx tests
+        # Ubuntu's Nginx ships it separately.
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libnginx-mod-stream
+
       - name: Test
         run: |
           go vet ./...

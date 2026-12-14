@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -37,9 +38,10 @@ func visitorDialer() *net.Dialer {
 
 // nginx runs a real Nginx as this user, in a folder of its own.
 type nginx struct {
-	t   *testing.T
-	dir string
-	cmd *exec.Cmd
+	t      *testing.T
+	dir    string
+	cmd    *exec.Cmd
+	module string // the line that loads the stream module, if it isn't built in
 }
 
 func startNginx(t *testing.T, conf string) *nginx {
@@ -48,7 +50,7 @@ func startNginx(t *testing.T, conf string) *nginx {
 	if err != nil {
 		t.Skip("nginx isn't installed")
 	}
-	n := &nginx{t: t, dir: t.TempDir()}
+	n := &nginx{t: t, dir: t.TempDir(), module: streamModule(t, bin)}
 	os.MkdirAll(filepath.Join(n.dir, "logs"), 0o755)
 	n.write(conf)
 	n.cmd = exec.Command(bin, "-p", n.dir, "-c", filepath.Join(n.dir, "nginx.conf"), "-e", filepath.Join(n.dir, "logs/error.log"), "-g", "daemon off;")
@@ -70,8 +72,37 @@ func startNginx(t *testing.T, conf string) *nginx {
 	return n
 }
 
+// streamModule returns the load_module line for Nginx's stream module, or
+// "" when it is built in. nginx.org's packages build it in. Debian's and
+// Ubuntu's ship it in libnginx-mod-stream, which their own nginx.conf loads,
+// but this test's config is its own.
+func streamModule(t *testing.T, bin string) string {
+	out, err := exec.Command(bin, "-V").CombinedOutput()
+	if err != nil {
+		t.Fatalf("nginx -V: %v\n%s", err, out)
+	}
+	opts := strings.Fields(string(out))
+	if !slices.Contains(opts, "--with-stream=dynamic") {
+		if !slices.Contains(opts, "--with-stream") {
+			t.Skip("nginx is built without the stream module")
+		}
+		return ""
+	}
+	dir := "/usr/lib/nginx/modules"
+	for _, o := range opts {
+		if p, ok := strings.CutPrefix(o, "--modules-path="); ok {
+			dir = p
+		}
+	}
+	so := filepath.Join(dir, "ngx_stream_module.so")
+	if _, err := os.Stat(so); err != nil {
+		t.Skipf("nginx's stream module isn't installed at %s (package libnginx-mod-stream)", so)
+	}
+	return fmt.Sprintf("load_module %s;\n", so)
+}
+
 func (n *nginx) write(conf string) {
-	full := fmt.Sprintf("pid %s;\nevents {}\n%s", filepath.Join(n.dir, "nginx.pid"), conf)
+	full := fmt.Sprintf("%spid %s;\nevents {}\n%s", n.module, filepath.Join(n.dir, "nginx.pid"), conf)
 	if err := os.WriteFile(filepath.Join(n.dir, "nginx.conf"), []byte(full), 0o644); err != nil {
 		n.t.Fatal(err)
 	}
