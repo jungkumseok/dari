@@ -1,5 +1,14 @@
 # The package's changelog, in chglog's format; nfpm turns it into
 # /usr/share/doc/dari/changelog.gz. Add an entry for each release.
+- semver: 0.2.0-1
+  date: 2026-12-14T00:00:00Z
+  packager: Kumseok Jung <dev@jungabyte.com>
+  changes:
+    - note: "A client can join several servers. join adds one without dropping the others, leave SERVER leaves one, and attach, detach and list take --server."
+    - note: "The client's files move into /var/lib/dari-client/servers/SERVER/ when the upgraded service starts, keeping its key, so nobody joins again. Going back to 0.1 after that isn't supported: 0.1 doesn't find the moved files."
+  deb:
+    distributions: [unstable]
+    urgency: medium
 - semver: 0.1.1-1
   date: 2026-12-14T00:00:00Z
   packager: Kumseok Jung <dev@jungabyte.com>
