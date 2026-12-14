@@ -346,11 +346,26 @@ func TestSilentLoss(t *testing.T) {
 func TestServerRestartReturn(t *testing.T) {
 	t.Parallel()
 	f := newFleet(t, nil, nil)
+	// The client says why for a moment only: its next attempt, a quarter
+	// second or more later, finds no server and says so instead. Stopping
+	// can take as long, so the watch starts before it.
+	sawRestarting := make(chan struct{})
+	go func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if !f.cli.Connected() && strings.Contains(f.cli.Status().Problem, "restarting") {
+				close(sawRestarting)
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
 	f.s.stop()
-	// The connection ends a moment before the client records why.
-	waitFor(t, 5*time.Second, "the client says the server is restarting", func() bool {
-		return !f.cli.Connected() && strings.Contains(f.cli.Status().Problem, "restarting")
-	})
+	select {
+	case <-sawRestarting:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the client never said the server is restarting; it says: %q", f.cli.Status().Problem)
+	}
 	// Long enough down, in long mode, that the delay has grown to its limit.
 	time.Sleep(dur(2*time.Minute, 3*time.Second))
 	started := time.Now()
@@ -379,9 +394,11 @@ func TestSameKeyTwoMachines(t *testing.T) {
 	}
 	before := connects()
 	waitFor(t, 10*time.Second, "the copy is refused", func() bool { return refusals() >= 1 })
-	if !strings.Contains(second.Status().Problem, "Another machine is signed in as this client") {
-		t.Fatalf("the copy's problem: %q", second.Status().Problem)
-	}
+	// The server logs the refusal as it sends it, a moment before the copy
+	// reads it.
+	waitFor(t, 5*time.Second, "the copy says why it was refused", func() bool {
+		return strings.Contains(second.Status().Problem, "Another machine is signed in as this client")
+	})
 
 	// The copy keeps trying for a while. Move the server's clock past a
 	// minute of it, so that the admin web app warns.

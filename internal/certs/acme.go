@@ -257,6 +257,8 @@ func (a *ACME) Stop() {
 func (a *ACME) onEvent(_ context.Context, event string, data map[string]any) error {
 	switch event {
 	case "cached_managed_cert":
+		// Only now can handshakes get the certificate: from a saved one
+		// at start, or from a new one, just after cert_obtained.
 		names, _ := data["sans"].([]string)
 		a.mu.Lock()
 		for _, n := range names {
@@ -266,10 +268,14 @@ func (a *ACME) onEvent(_ context.Context, event string, data map[string]any) err
 		}
 		a.mu.Unlock()
 	case "cert_obtained":
+		// The certificate is saved but not yet served: a first one is
+		// served after cached_managed_cert, and a renewal replaces the
+		// served one without an event, the old one serving meanwhile.
+		// So this clears a failure but doesn't set hasCert.
 		name, _ := data["identifier"].(string)
 		a.mu.Lock()
 		if st, ok := a.names[name]; ok {
-			st.hasCert, st.err, st.since = true, "", a.now()
+			st.err, st.since = "", a.now()
 		}
 		a.mu.Unlock()
 		a.log.Info("certificate obtained", "name", name)

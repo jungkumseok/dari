@@ -190,6 +190,19 @@ func (c *Client) signIn(ctx context.Context, joinCode string) (*signedIn, error)
 	ctrl.SetDeadline(signInBy)
 	enc := proto.NewEncoder(ctrl)
 	dec := proto.NewDecoder(ctrl)
+	// A server that refuses sends why and closes the connection at once.
+	// A send can then fail with "session shutdown" although the refusal
+	// has arrived, so a failed send reads what the server sent first.
+	send := func(m *proto.Message) error {
+		err := enc.Send(m)
+		if err == nil {
+			return nil
+		}
+		if reply, rerr := dec.Next(); rerr == nil && reply.Type == proto.TypeError {
+			return &proto.RemoteError{Code: reply.Code, Message: reply.Message}
+		}
+		return err
+	}
 
 	hello := &proto.Message{
 		Type:     proto.TypeHello,
@@ -200,7 +213,7 @@ func (c *Client) signIn(ctx context.Context, joinCode string) (*signedIn, error)
 	if joinCode != "" {
 		hello.PublicKey = proto.EncodeBytes(c.cfg.Key.Public().(ed25519.PublicKey))
 	}
-	if err := enc.Send(hello); err != nil {
+	if err := send(hello); err != nil {
 		return nil, err
 	}
 	ch, err := dec.Expect(proto.TypeChallenge)
@@ -215,7 +228,7 @@ func (c *Client) signIn(ctx context.Context, joinCode string) (*signedIn, error)
 	if err != nil {
 		return nil, err
 	}
-	if err := enc.Send(&proto.Message{Type: proto.TypeProof, Signature: proto.EncodeBytes(sig), JoinCode: joinCode}); err != nil {
+	if err := send(&proto.Message{Type: proto.TypeProof, Signature: proto.EncodeBytes(sig), JoinCode: joinCode}); err != nil {
 		return nil, err
 	}
 	welcome, err := dec.Expect(proto.TypeWelcome)

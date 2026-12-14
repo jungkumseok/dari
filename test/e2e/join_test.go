@@ -8,9 +8,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -428,5 +431,49 @@ func TestCreateClientChecks(t *testing.T) {
 	}
 	if n := len(s.srv.Status()); n != 1 {
 		t.Fatalf("%d clients after refused attempts, want 1", n)
+	}
+}
+
+// Once Shutdown returns, the server writes nothing more: every client
+// connection has ended and saved its record. A late write once came after
+// Shutdown, in a test's folder being deleted. Not parallel: the check of
+// running goroutines must see this test's server only.
+func TestShutdownWritesNothingAfter(t *testing.T) {
+	s := newStoreServer(t)
+	rec, code := s.createClient("thinkpad")
+	cfg := s.clientConfig(rec.ID)
+	if _, err := client.Join(context.Background(), cfg, code); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := startClient(t, cfg)
+	waitFor(t, 10*time.Second, "the client connects", c.Connected)
+	// A second connection with the same key, refused while the first is in.
+	startClient(t, cfg)
+	waitFor(t, 10*time.Second, "the copy is refused", func() bool { return strings.Contains(s.logs.String(), "client in use") })
+
+	srv := s.srv
+	s.stop()
+	buf := make([]byte, 1<<20)
+	if stacks := string(buf[:runtime.Stack(buf, true)]); strings.Contains(stacks, "server.(*Server).serveClient(") {
+		t.Fatalf("a client connection is still being served after Shutdown returned:\n%s", stacks)
+	}
+	if st := srv.Stats(); st.Sessions != 0 {
+		t.Fatalf("%d clients still registered after Shutdown returned", st.Sessions)
+	}
+	files := func() string {
+		var b strings.Builder
+		filepath.WalkDir(s.dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil {
+				info, _ := d.Info()
+				fmt.Fprintf(&b, "%s %v\n", p, info.ModTime().UnixNano())
+			}
+			return nil
+		})
+		return b.String()
+	}
+	before := files()
+	time.Sleep(500 * time.Millisecond)
+	if after := files(); after != before {
+		t.Fatalf("the server's files changed after Shutdown returned:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }

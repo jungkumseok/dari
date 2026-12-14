@@ -61,6 +61,13 @@ func (s *Server) serveClient(c *tls.Conn) {
 		s.log.Info("client link went silent, closing it", "address", c.RemoteAddr().String())
 		mux.Close()
 	})
+	go func() {
+		select {
+		case <-s.endConns:
+			mux.Close()
+		case <-mux.CloseChan():
+		}
+	}()
 
 	// Signing in must finish within admitTimeout.
 	timer := time.AfterFunc(admitTimeout, func() { mux.Close() })

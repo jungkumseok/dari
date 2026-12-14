@@ -130,6 +130,11 @@ type Server struct {
 
 	active sync.WaitGroup // web requests and relayed connections in progress
 	done   chan struct{}
+	// clientConns counts client connections, which write the client's
+	// record as they end. Shutdown closes endConns once the clients have
+	// been told, which ends those still signing in, then waits for all.
+	clientConns sync.WaitGroup
+	endConns    chan struct{}
 }
 
 type clientEntry struct {
@@ -178,12 +183,13 @@ func New(cfg Config) (*Server, error) {
 		cfg.Tunnels = append(cfg.Tunnels, tunnels...)
 	}
 	s := &Server{
-		cfg:     cfg,
-		log:     cfg.Logger,
-		clients: make(map[string]*clientEntry),
-		tunnels: make(map[string]*tunnel),
-		limiter: newLimiter(),
-		done:    make(chan struct{}),
+		cfg:      cfg,
+		log:      cfg.Logger,
+		clients:  make(map[string]*clientEntry),
+		tunnels:  make(map[string]*tunnel),
+		limiter:  newLimiter(),
+		done:     make(chan struct{}),
+		endConns: make(chan struct{}),
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -342,6 +348,14 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Unlock()
 	for _, sess := range sessions {
 		sess.close()
+	}
+	// Then nothing writes records once Shutdown has returned.
+	close(s.endConns)
+	ended := make(chan struct{})
+	go func() { s.clientConns.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-ctx.Done():
 	}
 	return s.httpSrv.Close()
 }

@@ -194,5 +194,15 @@ func (s *Server) serveClientConn(_ *http.Server, c *tls.Conn, _ http.Handler) {
 	if normalizeName(c.ConnectionState().ServerName) != s.cfg.Domain {
 		return
 	}
+	// Counted only while the server isn't stopping, so that Shutdown's
+	// wait never races a new count.
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return
+	}
+	s.clientConns.Add(1)
+	s.mu.Unlock()
+	defer s.clientConns.Done()
 	s.serveClient(c)
 }
