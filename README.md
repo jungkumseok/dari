@@ -6,12 +6,11 @@ their own host names, and any other TCP service gets a public port. It is one
 Go program with two roles: the **server** on the VPS, and the **client** on
 the machine with the services.
 
-Status: v0.1 in progress. Steps 1 (tunnel core), 2 (records, joining and
-commands), 3 (admin web app), 4 (reconnecting), 5 (certificates, setup and
-Nginx) and 6 (packages) of 7 are built and tested. Step 5's Nginx mode is
-tested here with a real Nginx, but not yet on a VPS. Commands: `server setup`, `server run`, `server status`,
-`server reset-admin`, `join`, `attach`, `detach`, `list`, `leave`,
-`client run` and `version`.
+Status: v0.1 is complete. All seven build steps pass, including the test on
+a real phone hotspot, with the server behind Nginx on a VPS. Next is v0.2,
+starting with joining several servers from one client. Commands:
+`server setup`, `server run`, `server status`, `server reset-admin`, `join`,
+`attach`, `detach`, `list`, `leave`, `client run` and `version`.
 
 ## Installing
 
