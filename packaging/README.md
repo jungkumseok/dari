@@ -48,8 +48,13 @@ upstream contact in `copyright.go`; change all three together.
 
 ## Testing
 
-`TestPackage` installs, sets up, joins, upgrades, reboots, removes and purges
-the `.deb` in Debian stable and Ubuntu LTS containers running systemd, and
+`TestPackage` installs, sets up, joins, upgrades, reboots, leaves, removes and
+purges the `.deb` in Debian stable and Ubuntu LTS containers running systemd.
+Set `DARI_E2E_OLD_DEB` to a released `.deb` to upgrade from it, as the
+release workflow does with the published one; without it, the test upgrades
+from the package under test. Either way the upgrade moves a client's files
+from where version 0.1 kept them, and the test puts them there first if the
+older package didn't. `TestPackageLintian` runs lintian, and
 `TestPackageLintian` runs lintian. `TestAptRepo` builds the apt repository
 with `apt-repo.sh` and a throwaway key, then installs from it and upgrades
 from it as a user with sudo would: with `install.sh` on Debian, and with the
@@ -58,7 +63,7 @@ beside the amd64 one, as `dist/` has them. All three need Docker and network
 access for apt, and run privileged containers, which systemd needs:
 
 ```bash
-DARI_E2E_DEB=$PWD/dist/dari_0.1.0-1_amd64.deb go test ./test/e2e/ -run 'TestPackage|TestAptRepo' -v
+DARI_E2E_DEB=$PWD/dist/dari_0.1.0-1_amd64.deb DARI_E2E_OLD_DEB=$HOME/dari_0.1.1-1_amd64.deb go test ./test/e2e/ -run 'TestPackage|TestAptRepo' -v
 ```
 
 lintian reports no errors. One is overridden: `statically-linked-binary`,

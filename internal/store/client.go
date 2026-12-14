@@ -8,12 +8,19 @@ import (
 	"github.com/jungkumseok/dari/internal/proto"
 )
 
-// Identity is the client's identity.json: the server's address, the
-// client ID and the private key. Readable by the service user only.
+// Identity is a joined server's identity.json: the server's address, the
+// client ID and the private key, with the certificate authority given to
+// join --ca-file, if any. Readable by the service user only.
 type Identity struct {
 	Server     string `json:"server"` // host:port
 	ClientID   string `json:"client_id"`
 	PrivateKey []byte `json:"private_key"`
+	// CA is a PEM certificate authority to trust for the server's
+	// certificate, in place of the system's. Empty uses the system's.
+	CA string `json:"ca,omitempty"`
+	// Dial is a host:port to connect to in place of Server. For tests,
+	// where the server's name doesn't lead to it.
+	Dial string `json:"dial,omitempty"`
 }
 
 // Key returns the private key.
@@ -43,8 +50,8 @@ type SavedTunnel struct {
 	Endpoint string `json:"endpoint,omitempty"`
 }
 
-// ClientTunnels is the client's tunnels.json: the last list of tunnels
-// from the server, and each one's endpoint.
+// ClientTunnels is a joined server's tunnels.json: the last list of
+// tunnels from the server, and each one's endpoint.
 type ClientTunnels struct {
 	Tunnels []SavedTunnel `json:"tunnels"`
 }

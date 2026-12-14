@@ -1,8 +1,10 @@
 package e2e
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/jungkumseok/dari/internal/admin"
 	"github.com/jungkumseok/dari/internal/server"
+	"github.com/jungkumseok/dari/internal/store"
 )
 
 // The .deb's checks run in containers with systemd, one per distribution,
@@ -27,6 +30,11 @@ import (
 //
 //	DARI_VERSION=0.1.0 goreleaser release --snapshot --clean -f packaging/goreleaser.yaml
 //	DARI_E2E_DEB=$PWD/dist/dari_0.1.0_amd64.deb go test ./test/e2e/ -run TestPackage
+//
+// DARI_E2E_OLD_DEB is a released .deb to upgrade from; without it, the
+// test upgrades from the package under test. If the older package keeps
+// the client's files in servers/, as version 0.2 does, the test moves them
+// back to where version 0.1 kept them, so that the upgrade moves them.
 //
 // The containers run privileged, which systemd needs to manage its cgroups.
 var distributions = []struct{ name, image string }{
@@ -158,8 +166,10 @@ func TestPackage(t *testing.T) {
 func testPackageOn(t *testing.T, image, deb string) {
 	b := startBox(t, image)
 	b.copy(deb, "/root/new.deb")
-	// An older version of the same package, to upgrade from.
-	b.sh(`cd /root && dpkg-deb -R new.deb old && sed -i 's/^Version: .*/Version: 0.0.1/' old/DEBIAN/control && dpkg-deb -b old old.deb >/dev/null`)
+	// An older version, to upgrade from, numbered below any release.
+	oldDeb := os.Getenv("DARI_E2E_OLD_DEB")
+	b.copy(cmp.Or(oldDeb, deb), "/root/released.deb")
+	b.sh(`cd /root && dpkg-deb -R released.deb old && sed -i 's/^Version: .*/Version: 0.0.1/' old/DEBIAN/control && dpkg-deb -b old old.deb >/dev/null`)
 	b.sh("apt-get update -qq")
 
 	// Install: the program, the units and the user, with nothing running.
@@ -238,6 +248,26 @@ func testPackageOn(t *testing.T, image, deb string) {
 	}
 	visit("after joining")
 
+	// The client's files as version 0.1 kept them: the certificate
+	// authority in client run's --ca-file, not with the server.
+	const clientDir = "/var/lib/dari-client/servers/" + domain
+	if _, err := b.try("test -e /var/lib/dari-client/identity.json"); err != nil {
+		// The running service rewrites nothing while its tunnels stay
+		// the same, so the upgrade's restart finds these.
+		b.sh(`cd /var/lib/dari-client && python3 -c '
+import json, os
+id = json.load(open("` + clientDir + `/identity.json"))
+del id["ca"]
+fd = os.open("identity.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+os.write(fd, json.dumps(id).encode())
+os.close(fd)
+' && mv ` + clientDir + `/tunnels.json tunnels.json && rm -r servers && chown dari:dari identity.json tunnels.json`)
+	}
+	var v01 store.Identity
+	if err := json.Unmarshal([]byte(b.sh("cat /var/lib/dari-client/identity.json")), &v01); err != nil || v01.ClientID == "" {
+		t.Fatalf("the client's identity.json isn't where version 0.1 kept it: %v", err)
+	}
+
 	// State that an upgrade must keep. Certificates from Let's Encrypt live
 	// in certs/; a stand-in file there must survive.
 	b.sh("install -d -o dari -g dari -m 700 /var/lib/dari-server/certs && echo kept > /var/lib/dari-server/certs/stand-in && chown dari:dari /var/lib/dari-server/certs/stand-in")
@@ -246,7 +276,7 @@ func testPackageOn(t *testing.T, image, deb string) {
 	// services update them as they run, with the time a client was last
 	// seen, for example).
 	snapshot := func() string {
-		return b.sh("cd / && sha256sum etc/dari/server.toml var/lib/dari-server/certs/stand-in var/lib/dari-server/tunnels/* var/lib/dari-client/identity.json && ls var/lib/dari-server/admin.json var/lib/dari-server/clients/")
+		return b.sh("cd / && sha256sum etc/dari/server.toml var/lib/dari-server/certs/stand-in var/lib/dari-server/tunnels/* && ls var/lib/dari-server/admin.json var/lib/dari-server/clients/")
 	}
 	before := snapshot()
 	pid := func(unit string) string {
@@ -269,6 +299,25 @@ func testPackageOn(t *testing.T, image, deb string) {
 	}
 	visit("after the upgrade")
 
+	// The restarted client moved its files, keeping its key, and saved the
+	// certificate authority with the server.
+	var moved store.Identity
+	if err := json.Unmarshal([]byte(b.sh("cat "+clientDir+"/identity.json")), &moved); err != nil {
+		t.Fatalf("the moved identity.json: %v", err)
+	}
+	if moved.ClientID != v01.ClientID || string(moved.PrivateKey) != string(v01.PrivateKey) {
+		t.Error("the upgrade changed the client's ID or key")
+	}
+	if !strings.Contains(moved.CA, "BEGIN CERTIFICATE") {
+		t.Error("the upgrade didn't save client run's --ca-file with the server")
+	}
+	if _, err := b.try("test ! -e /var/lib/dari-client/identity.json && test ! -e /var/lib/dari-client/tunnels.json"); err != nil {
+		t.Error("the client's version 0.1 files are still in the old place")
+	}
+	if owners := b.sh("stat -c %U /var/lib/dari-client/servers " + clientDir + " " + clientDir + "/*"); strings.TrimSpace(strings.ReplaceAll(owners, "dari\n", "")) != "" {
+		t.Errorf("moved client files not owned by the dari user:\n%s", owners)
+	}
+
 	// Reboot.
 	t.Log("rebooting")
 	if out, err := exec.Command("docker", "restart", b.id).CombinedOutput(); err != nil {
@@ -277,6 +326,19 @@ func testPackageOn(t *testing.T, image, deb string) {
 	b.waitBooted()
 	b.sh("systemctl is-active dari-server dari-client")
 	visit("after a reboot")
+
+	// Leaving the last server stops the client service.
+	t.Log("leaving")
+	b.sh("dari leave")
+	if st, _ := b.try("systemctl is-active dari-client"); strings.TrimSpace(st) != "inactive" {
+		t.Errorf("dari-client after leaving: %q, want inactive", st)
+	}
+	if st, _ := b.try("systemctl is-enabled dari-client"); strings.TrimSpace(st) != "disabled" {
+		t.Errorf("dari-client after leaving: %q, want disabled", st)
+	}
+	if _, err := b.try("test ! -e " + clientDir); err != nil {
+		t.Error("the server's folder is still there after leaving")
+	}
 
 	// Remove: the program and units go, settings and state stay.
 	t.Log("removing")

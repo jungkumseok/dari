@@ -79,6 +79,13 @@ jobs:
             exit 1
           fi
 
+      - name: Fetch the published package, to test upgrading from it
+        run: |
+          base=https://apt.jungabyte.com/dari
+          file=$(curl -fsSL "$base/dists/stable/main/binary-amd64/Packages" | awk '$1 == "Filename:" { print $2; exit }')
+          curl -fsSL -o "$RUNNER_TEMP/released.deb" "$base/$file"
+          echo "DARI_E2E_OLD_DEB=$RUNNER_TEMP/released.deb" >> "$GITHUB_ENV"
+
       - name: Test the packages
         run: |
           DARI_E2E_DEB=$(ls "$PWD"/dist/dari_*_amd64.deb) go test -count=1 -v -timeout 30m ./test/e2e/ -run 'TestPackage|TestAptRepo'

@@ -7,8 +7,9 @@ Go program with two roles: the **server** on the VPS, and the **client** on
 the machine with the services.
 
 Status: v0.1 is complete. All seven build steps pass, including the test on
-a real phone hotspot, with the server behind Nginx on a VPS. Next is v0.2,
-starting with joining several servers from one client. Commands:
+a real phone hotspot, with the server behind Nginx on a VPS. v0.2 is under
+way: step 8, joining several servers from one client, is built and tested,
+and not released yet. Commands:
 `server setup`, `server run`, `server status`, `server reset-admin`, `join`,
 `attach`, `detach`, `list`, `leave`, `client run` and `version`.
 

@@ -42,8 +42,15 @@ func (e *env) clientRuntime() string { return e.path("/run/dari-client") }
 
 func (e *env) serverSocket() string { return filepath.Join(e.serverRuntime(), "control.sock") }
 func (e *env) clientSocket() string { return filepath.Join(e.clientRuntime(), "control.sock") }
-func (e *env) identityFile() string { return filepath.Join(e.clientState(), "identity.json") }
-func (e *env) tunnelsFile() string  { return filepath.Join(e.clientState(), "tunnels.json") }
+
+// A client keeps one folder for each joined server, named as serverName
+// names it. Version 0.1 kept the one server's files in clientState itself.
+func (e *env) serversDir() string           { return filepath.Join(e.clientState(), "servers") }
+func (e *env) serverDir(name string) string { return filepath.Join(e.serversDir(), name) }
+func (e *env) legacyIdentity() string       { return filepath.Join(e.clientState(), "identity.json") }
+func (e *env) legacyTunnels() string        { return filepath.Join(e.clientState(), "tunnels.json") }
+func identityFile(serverDir string) string  { return filepath.Join(serverDir, "identity.json") }
+func tunnelsFile(serverDir string) string   { return filepath.Join(serverDir, "tunnels.json") }
 
 // requireRoot stops a command that needs root.
 func (e *env) requireRoot() error {

@@ -18,7 +18,9 @@ import (
 
 // Request asks the service to do something.
 type Request struct {
-	Command  string `json:"command"`
+	Command string `json:"command"`
+	// Server is the server a client request is for, as list names it.
+	Server   string `json:"server,omitempty"`
 	Name     string `json:"name,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`
 	// Data carries anything else a command needs.

@@ -273,7 +273,7 @@ func TestAdminRegisterAndChange(t *testing.T) {
 	mustContain(t, "join", out, `✓ Joined tunnel.example.com as "thinkpad"`, "app1   web", "app2   passthrough", "ssh1   tcp", "ssh2   tcp")
 	web := startWebApp(t, "app1")
 	c.startService()
-	waitFor(t, 15*time.Second, "the client connects", func() bool { return strings.HasPrefix(c.list(), "Connected") })
+	waitFor(t, 15*time.Second, "the client connects", func() bool { return strings.HasPrefix(c.list(), "tunnel.example.com: connected") })
 	c.mustRun("attach", "app1", endpointOf(web))
 	c.mustRun("attach", "ssh1", echoApp(t))
 	c.mustRun("attach", "ssh2", echoApp(t))
@@ -357,7 +357,7 @@ func TestAdminRegisterAndChange(t *testing.T) {
 	// service shows the client is let in again.
 	c.stopService()
 	c.startService()
-	waitFor(t, 15*time.Second, "the enabled client connects", func() bool { return strings.HasPrefix(c.list(), "Connected") })
+	waitFor(t, 15*time.Second, "the enabled client connects", func() bool { return strings.HasPrefix(c.list(), "tunnel.example.com: connected") })
 
 	t.Log("deleting the client closes its connection within 1 second")
 	waitFor(t, 10*time.Second, "app1 is live again", func() bool { return s.srv.TunnelState("app1") == server.StateLive })

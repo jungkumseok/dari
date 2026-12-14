@@ -143,7 +143,7 @@ func (c *Client) Run(ctx context.Context) error {
 	for {
 		start := time.Now()
 		admitted, err := c.connectOnce(ctx, func() {
-			c.log.Info("connected to the server", "server", c.cfg.Server)
+			c.log.Info("connected to the server")
 			logged = false
 		})
 		if ctx.Err() != nil {
@@ -157,9 +157,9 @@ func (c *Client) Run(ctx context.Context) error {
 		}
 		if !logged {
 			if admitted {
-				c.log.Info("lost the connection to the server, reconnecting", "server", c.cfg.Server, "reason", err)
+				c.log.Info("lost the connection to the server, reconnecting", "reason", err)
 			} else {
-				c.log.Info("can't sign in to the server, the client keeps trying", "server", c.cfg.Server, "reason", err)
+				c.log.Info("can't sign in to the server, the client keeps trying", "reason", err)
 			}
 			logged = true
 		}
@@ -468,6 +468,24 @@ func (c *Client) save() error {
 	endpoints := maps.Clone(c.endpoints)
 	c.mu.Unlock()
 	return c.cfg.Save(tunnels, endpoints)
+}
+
+// Has reports whether a tunnel is in the last list from the server.
+func (c *Client) Has(name string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.inListLocked(name)
+}
+
+// TunnelNames returns the names in the last list from the server.
+func (c *Client) TunnelNames() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var names []string
+	for _, t := range c.tunnels {
+		names = append(names, t.Name)
+	}
+	return names
 }
 
 func (c *Client) inListLocked(name string) bool {

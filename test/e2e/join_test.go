@@ -37,6 +37,7 @@ func (c *clock) advance(d time.Duration) { c.offset.Add(int64(d)) }
 // be stopped and started again on the same address.
 type storeServer struct {
 	t      *testing.T
+	domain string // the server's domain; tunnel.example.com unless set
 	ca     *testCA
 	src    *certs.Files
 	dir    string
@@ -91,20 +92,20 @@ func newStoreServer(t *testing.T) *storeServer {
 // newStoreServerWith lets setup change the server before it first starts.
 func newStoreServerWith(t *testing.T, setup func(*storeServer)) *storeServer {
 	t.Helper()
-	ca := newCA(t, "dari test CA")
-	src, err := certs.NewStatic(ca.issue(t, domain, "*."+domain))
-	if err != nil {
-		t.Fatal(err)
-	}
 	p := freePort(t)
 	s := &storeServer{
-		t: t, ca: ca, src: src, dir: t.TempDir(), clock: &clock{},
+		t: t, ca: newCA(t, "dari test CA"), dir: t.TempDir(), clock: &clock{},
 		ports: server.PortRange{Min: p, Max: p + 9}, logs: &syncBuffer{},
-		addr: "127.0.0.1:0",
+		addr: "127.0.0.1:0", domain: domain,
 	}
 	if setup != nil {
 		setup(s)
 	}
+	src, err := certs.NewStatic(s.ca.issue(t, s.domain, "*."+s.domain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.src = src
 	s.start()
 	t.Cleanup(s.stop)
 	return s
@@ -123,7 +124,7 @@ func (s *storeServer) start() {
 		src = s.certs
 	}
 	srv, err := server.New(server.Config{
-		Domain:       domain,
+		Domain:       s.domain,
 		HTTPSAddr:    s.addr,
 		HTTPAddr:     s.httpAddr,
 		TCPHost:      "127.0.0.1",

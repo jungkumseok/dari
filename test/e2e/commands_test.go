@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -28,28 +29,38 @@ import (
 type cli struct {
 	t       *testing.T
 	s       *storeServer
+	servers map[string]*storeServer // by domain, s among them
 	bin     string
 	root    string
-	caFile  string
 	outputs *syncBuffer // everything the commands printed
 	svc     *exec.Cmd   // the running client service, if any
 	svcLog  *syncBuffer
 }
 
 func newCLI(t *testing.T, s *storeServer) *cli {
-	c := &cli{t: t, s: s, bin: dariBin(t), root: t.TempDir(), outputs: &syncBuffer{}, svcLog: &syncBuffer{}}
-	c.caFile = filepath.Join(t.TempDir(), "ca.pem")
-	os.WriteFile(c.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.ca.cert.Raw}), 0o600)
+	c := &cli{t: t, s: s, servers: map[string]*storeServer{}, bin: dariBin(t), root: t.TempDir(), outputs: &syncBuffer{}, svcLog: &syncBuffer{}}
+	c.addServer(s)
 	t.Cleanup(c.stopService)
 	return c
 }
 
-// run runs one command and returns what it printed.
+// addServer makes another server joinable, by its domain.
+func (c *cli) addServer(s *storeServer) { c.servers[cmp.Or(s.domain, domain)] = s }
+
+// caFile writes a server's certificate authority for join --ca-file.
+func (c *cli) caFile(s *storeServer) string {
+	f := filepath.Join(c.t.TempDir(), "ca.pem")
+	os.WriteFile(f, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.ca.cert.Raw}), 0o600)
+	return f
+}
+
+// run runs one command and returns what it printed. join trusts the
+// server's certificate authority and dials it, as DNS would.
 func (c *cli) run(args ...string) (string, error) {
 	c.t.Helper()
 	args = append(args, "--root-dir", c.root)
-	if args[0] == "join" {
-		args = append(args, "--ca-file", c.caFile, "--dial", c.s.addr)
+	if s := c.servers[args[1]]; args[0] == "join" && s != nil {
+		args = append(args, "--ca-file", c.caFile(s), "--dial", s.addr)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -67,9 +78,9 @@ func (c *cli) mustRun(args ...string) string {
 	return out
 }
 
-func (c *cli) startService() {
+func (c *cli) startService(args ...string) {
 	c.t.Helper()
-	cmd := exec.Command(c.bin, "client", "run", "--root-dir", c.root, "--ca-file", c.caFile, "--dial", c.s.addr)
+	cmd := exec.Command(c.bin, append([]string{"client", "run", "--root-dir", c.root}, args...)...)
 	cmd.Stdout = c.svcLog
 	cmd.Stderr = c.svcLog
 	if err := cmd.Start(); err != nil {
@@ -143,10 +154,10 @@ func TestCommands(t *testing.T) {
 	if err == nil {
 		t.Fatal("a second join succeeded")
 	}
-	mustContain(t, "joining twice", out, "This machine has already joined tunnel.example.com. To join again, run: sudo dari leave")
+	mustContain(t, "joining twice", out, "This machine has already joined tunnel.example.com. To join it again, run: sudo dari leave tunnel.example.com")
 
 	c.startService()
-	waitFor(t, 15*time.Second, "the service connects", func() bool { return strings.HasPrefix(c.list(), "Connected to tunnel.example.com as \"thinkpad\".") })
+	waitFor(t, 15*time.Second, "the service connects", func() bool { return strings.HasPrefix(c.list(), "tunnel.example.com: connected as \"thinkpad\"") })
 	if info, err := os.Stat(filepath.Join(c.root, "run/dari-client/control.sock")); err != nil || info.Mode().Perm() != 0o660 {
 		t.Fatalf("control socket: %v, mode %v; want 0660 for root and the dari group", err, info.Mode().Perm())
 	}
@@ -204,7 +215,7 @@ func TestCommands(t *testing.T) {
 
 	out = c.list()
 	mustContain(t, "list while connected", out,
-		"Connected to tunnel.example.com as \"thinkpad\".",
+		"tunnel.example.com: connected as \"thinkpad\"\n",
 		"app1   web",
 		"https://app1.tunnel.example.com → "+webEP,
 		"app2   passthrough   https://app2.tunnel.example.com",
@@ -224,7 +235,7 @@ func TestCommands(t *testing.T) {
 	t.Log("attach, detach and list while offline")
 	s.stop()
 	waitFor(t, 30*time.Second, "the service notices the server is gone", func() bool {
-		return strings.HasPrefix(c.list(), "Not connected to tunnel.example.com.")
+		return strings.HasPrefix(c.list(), "tunnel.example.com: not connected.")
 	})
 	passEP := fmt.Sprintf("127.0.0.1:%d", freePort(t))
 	out = c.mustRun("attach", "app2", passEP)
@@ -236,7 +247,7 @@ func TestCommands(t *testing.T) {
 	mustContain(t, "attach app9 while offline", out, `"app9" isn't assigned to this client.`)
 	c.mustRun("detach", "app1")
 	out = c.list()
-	mustContain(t, "list while offline", out, "Not connected to tunnel.example.com.", "The client keeps trying.", "https://app2.tunnel.example.com → "+passEP)
+	mustContain(t, "list while offline", out, "tunnel.example.com: not connected.", "The client keeps trying.", "https://app2.tunnel.example.com → "+passEP)
 	if strings.Contains(out, "→ "+webEP) {
 		t.Fatalf("app1 still shows its endpoint after detach:\n%s", out)
 	}
@@ -259,11 +270,11 @@ func TestCommands(t *testing.T) {
 	t.Log("endpoints survive a service restart")
 	c.stopService()
 	c.startService()
-	waitFor(t, 15*time.Second, "the service reconnects", func() bool { return strings.HasPrefix(c.list(), "Connected") })
+	waitFor(t, 15*time.Second, "the service reconnects", func() bool { return strings.HasPrefix(c.list(), "tunnel.example.com: connected") })
 	mustContain(t, "list after a service restart", c.list(), "https://app2.tunnel.example.com → "+passEP)
 
 	t.Log("no private key or join code in the server's files or any log")
-	id, _, err := store.ReadIdentity(filepath.Join(c.root, "var/lib/dari-client/identity.json"))
+	id, _, err := store.ReadIdentity(filepath.Join(c.root, "var/lib/dari-client/servers/tunnel.example.com/identity.json"))
 	if err != nil || id == nil {
 		t.Fatalf("reading identity.json: %v", err)
 	}
@@ -303,9 +314,9 @@ func TestCommands(t *testing.T) {
 
 	t.Log("leave")
 	out = c.mustRun("leave")
-	mustContain(t, "leave", out, "✓ This machine has left tunnel.example.com.")
-	if _, err := os.Stat(filepath.Join(c.root, "var/lib/dari-client/identity.json")); !os.IsNotExist(err) {
-		t.Fatal("identity.json is still there after leave")
+	mustContain(t, "leave", out, "✓ This machine has left tunnel.example.com. Its key is deleted and the client service is stopped.")
+	if _, err := os.Stat(filepath.Join(c.root, "var/lib/dari-client/servers/tunnel.example.com")); !os.IsNotExist(err) {
+		t.Fatal("the server's folder is still there after leave")
 	}
 	out, err = c.run("leave")
 	if err == nil {
