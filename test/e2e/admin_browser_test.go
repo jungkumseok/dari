@@ -230,10 +230,12 @@ func TestAdminHostileAppInChrome(t *testing.T) {
 	br.eval(fmt.Sprintf(`var f = document.querySelector('form[action="/clients/%[1]s/disable"]');
 		f.querySelector("button").removeAttribute("data-confirm");
 		f.requestSubmit();`, id))
-	waitFor(t, 5*time.Second, "the admin's own disable goes through", func() bool {
-		st, _ := s.srv.ClientStatus(id)
-		return st.State == "disabled"
-	})
+	// The client is disabled a moment before the action is logged, and the
+	// browser lands back on the client's page only once both are done.
+	br.waitFor("the client's page after disabling", fmt.Sprintf(`location.pathname === "/clients/%[1]s" && !!document.querySelector('form[action="/clients/%[1]s/enable"]')`, id))
+	if st, _ := s.srv.ClientStatus(id); st.State != "disabled" {
+		t.Fatalf("the admin's own disable didn't go through: %+v", st)
+	}
 	br.navigate(admin + "/activity")
 	act := br.evalString(`document.body.innerText`)
 	if strings.Count(act, `client "victim"`) != 2 {

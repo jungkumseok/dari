@@ -1,0 +1,32 @@
+# Runs the same tests as the release workflow on every push to main and on
+# pull requests, so that a failing or flaky test shows up when the change
+# lands, not when a version is tagged.
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install the stream module for the Nginx tests
+        # Ubuntu's Nginx ships it separately. The runner has Chrome, which
+        # the admin web app's browser test needs.
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libnginx-mod-stream
+
+      - name: Test
+        run: |
+          go vet ./...
+          go test -race -count=1 -timeout 20m ./...
