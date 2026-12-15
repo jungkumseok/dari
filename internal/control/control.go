@@ -25,6 +25,9 @@ type Request struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	// Data carries anything else a command needs.
 	Data json.RawMessage `json:"data,omitempty"`
+	// PeerUID is the user ID of the process that sent the request, which
+	// Serve reads from the socket, or -1 if it can't tell. Never sent.
+	PeerUID int `json:"-"`
 }
 
 // Response is the service's answer. Error is a message for the person who
@@ -76,6 +79,7 @@ func serveConn(c net.Conn, h Handler) {
 	if err := json.NewDecoder(bufio.NewReader(c)).Decode(&req); err != nil {
 		return
 	}
+	req.PeerUID = peerUID(c)
 	var resp Response
 	data, err := h(req)
 	if err != nil {

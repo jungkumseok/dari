@@ -6,6 +6,10 @@ their own host names, and any other TCP service gets a public port. It is one
 Go program with two roles: the **server** on the VPS, and the **client** on
 the machine with the services.
 
+For what dari protects and how (the encrypted link between client and
+server, what each tunnel type exposes to the VPS, the admin web app, keys
+and files), see [docs/security.md](docs/security.md).
+
 Status: v0.1 is complete. All seven build steps pass, including the test on
 a real phone hotspot, with the server behind Nginx on a VPS. Version 0.2.0
 adds step 8: one client can join several servers. Commands:
@@ -264,6 +268,10 @@ The three types:
   never sees the traffic.
 - **TCP**: any protocol, such as SSH or a database, on a public port.
 
+The link between the server and the client is always encrypted, but a Web
+tunnel's traffic is decrypted on the VPS. See
+[What each tunnel type exposes](docs/security.md#what-each-tunnel-type-exposes).
+
 You can add, switch, turn off and remove tunnels later on the client's page,
 which you reach from **Overview**. The client sees the changes at once.
 
@@ -392,6 +400,7 @@ internal/client/     connection loop, sign-in, joining, tunnels, forwarding
 internal/store/      atomic JSON records, admin account and activity log; the client's identity and tunnels
 internal/control/    local socket between commands and a running service
 internal/certs/      CertMagic setup and certificate-file mode
+docs/                security model
 packaging/           service units, package scripts, GoReleaser config, apt repository script; see packaging/README.md
 test/e2e/            end-to-end tests that run both roles, and Nginx
 .github/workflows/   release workflow

@@ -60,6 +60,12 @@ func (e *env) requireRoot() error {
 	return fmt.Errorf("This command needs root. Run: sudo %s", strings.Join(os.Args, " "))
 }
 
+// rootPeer reports whether a control socket request came from root. In
+// test mode, which runs as one ordinary user, that user counts as root.
+func (e *env) rootPeer(uid int) bool {
+	return uid == 0 || e.testMode() && uid == os.Getuid()
+}
+
 // systemctl runs systemctl, unless in test mode.
 func (e *env) systemctl(args ...string) error {
 	if e.testMode() {

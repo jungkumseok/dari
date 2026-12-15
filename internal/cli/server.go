@@ -184,19 +184,7 @@ func serverRunCmd(e *env) *cobra.Command {
 				return err
 			}
 			defer ln.Close()
-			go control.Serve(ln, func(req control.Request) (any, error) {
-				switch req.Command {
-				case "status":
-					return statusReply{Clients: srv.Status(), Certificates: srv.CertProblems()}, nil
-				case "reset-admin":
-					var ra resetAdmin
-					if err := json.Unmarshal(req.Data, &ra); err != nil {
-						return nil, err
-					}
-					return nil, app.Reset(ra.PasswordHash, ra.TOTPSecret, ra.Step)
-				}
-				return nil, fmt.Errorf("unknown command %q", req.Command)
-			})
+			go control.Serve(ln, serverControl(e, srv, app))
 			if err := srv.Start(); err != nil {
 				return err
 			}
@@ -218,6 +206,28 @@ func serverRunCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&debug, "debug", false, "also log failed TLS handshakes")
 	cmd.Flags().MarkHidden("debug")
 	return cmd
+}
+
+// serverControl answers the server's control socket. Root and the dari
+// group can use the socket, but only root may reset the admin account:
+// that request replaces the password and authenticator.
+func serverControl(e *env, srv *server.Server, app *admin.App) control.Handler {
+	return func(req control.Request) (any, error) {
+		switch req.Command {
+		case "status":
+			return statusReply{Clients: srv.Status(), Certificates: srv.CertProblems()}, nil
+		case "reset-admin":
+			if !e.rootPeer(req.PeerUID) {
+				return nil, errors.New("Only root can reset the admin account. Run: sudo dari server reset-admin")
+			}
+			var ra resetAdmin
+			if err := json.Unmarshal(req.Data, &ra); err != nil {
+				return nil, err
+			}
+			return nil, app.Reset(ra.PasswordHash, ra.TOTPSecret, ra.Step)
+		}
+		return nil, fmt.Errorf("unknown command %q", req.Command)
+	}
 }
 
 func serverStatusCmd(e *env) *cobra.Command {
