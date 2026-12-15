@@ -232,7 +232,7 @@ get a one-time command to run on it. The examples register a laptop labelled
 1. Open `https://tunnel.example.com` in a browser. Sign in with the admin
    password and the 6-digit code from your authenticator app.
 
-2. Click **New client** at the top.
+2. On the **Clients** page, click **New client**.
 
 3. Fill in the form:
 
@@ -273,7 +273,7 @@ tunnel's traffic is decrypted on the VPS. See
 [What each tunnel type exposes](docs/security.md#what-each-tunnel-type-exposes).
 
 You can add, switch, turn off and remove tunnels later on the client's page,
-which you reach from **Overview**. The client sees the changes at once.
+which you reach from the **Clients** page. The client sees the changes at once.
 
 ## Setting up a client
 

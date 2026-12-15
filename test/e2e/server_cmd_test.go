@@ -212,7 +212,7 @@ func signInReal(t *testing.T, addr string, ca *testCA, password, secret string) 
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(string(body), "<h1>Overview</h1>") {
+	if !strings.Contains(string(body), "<h1>Clients</h1>") {
 		t.Fatalf("signing in after reset-admin: %d %s", resp.StatusCode, pageError(string(body)))
 	}
 }

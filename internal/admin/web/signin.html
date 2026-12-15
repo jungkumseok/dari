@@ -1,11 +1,13 @@
 {{define "content"}}
-<section class="narrow">
+<section class="card signin">
+<div class="mark" aria-hidden="true">d</div>
 <h1>Sign in to dari</h1>
-<p class="muted">{{.Domain}}</p>
+<p class="domain">{{.Domain}}</p>
+{{template "alerts" .}}
 <form method="post" action="/signin">
 <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
-<label>Code from your authenticator app <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required></label>
-<button>Sign in</button>
+<label>Code from your authenticator app <input type="text" name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" placeholder="123 456" required></label>
+<button class="block">Sign in</button>
 </form>
 </section>
 {{end}}

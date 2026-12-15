@@ -1,12 +1,24 @@
 {{define "content"}}
+<p class="crumb"><a href="/account">Settings</a></p>
 <h1>Replace the TOTP secret</h1>
-<p>Scan this with your authenticator app, then enter the code it shows. The old secret keeps working until you confirm.</p>
-<p><img src="/account/totp.png" width="240" height="240" alt="QR code for the new TOTP secret"></p>
-<p>Or enter this secret by hand: <code class="secret">{{.Data}}</code></p>
+<p class="muted">The old secret keeps working until you confirm.</p>
+<section class="panel">
+<div class="panel-body totp">
+<img src="/account/totp.png" width="200" height="200" alt="QR code for the new TOTP secret" class="qr">
+<div>
+<ol class="steps">
+<li>Scan the QR code with your authenticator app.<br><span class="muted">Or enter this secret by hand:</span> <code class="secret">{{.Data}}</code></li>
+<li>Enter your password and the code the new entry shows.</li>
+</ol>
 <form method="post" action="/account/totp/confirm" class="narrow">
 <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
-<label>Code from the new entry <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+<label>Code from the new entry <input type="text" name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456" required></label>
+<div class="form-actions start">
 <button>Confirm</button>
+<a href="/account" class="button secondary">Cancel</a>
+</div>
 </form>
-<p><a href="/account">Cancel</a></p>
+</div>
+</div>
+</section>
 {{end}}

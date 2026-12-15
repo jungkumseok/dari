@@ -1,5 +1,6 @@
 // dari admin: refreshes states every 5 seconds, adds tunnel rows on the
-// New client page, and asks before risky changes. No framework.
+// New client page, asks before risky changes, copies the join command, and
+// closes open menus on a click elsewhere or Escape. No framework.
 "use strict";
 
 document.addEventListener("submit", function (e) {
@@ -64,7 +65,29 @@ function setupRows() {
     showPorts();
     row.querySelector('input[name="name"]').focus();
   });
+  // Removing the only row just clears it: the form needs one row to copy.
+  table.addEventListener("click", function (e) {
+    var b = e.target.closest(".remove-row");
+    if (!b) return;
+    var rows = table.querySelectorAll(".tunnel-row");
+    var row = b.closest(".tunnel-row");
+    if (rows.length > 1) {
+      row.remove();
+    } else {
+      row.querySelector('input[name="name"]').value = "";
+    }
+  });
 }
+
+document.addEventListener("click", function (e) {
+  var b = e.target.closest("[data-copy]");
+  if (!b || !navigator.clipboard) return;
+  var text = document.getElementById(b.dataset.copy).innerText.trim();
+  navigator.clipboard.writeText(text).then(function () {
+    b.textContent = "Copied";
+    setTimeout(function () { b.textContent = "Copy"; }, 2000);
+  });
+});
 
 // A port box only matters for a TCP tunnel, so it shows only then.
 function showPorts() {
@@ -84,3 +107,17 @@ showPorts();
 
 setupRows();
 setTimeout(refresh, 5000);
+
+document.addEventListener("click", function (e) {
+  document.querySelectorAll("details.menu[open]").forEach(function (d) {
+    if (!d.contains(e.target)) d.open = false;
+  });
+});
+
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll("details.menu[open]").forEach(function (d) {
+    d.open = false;
+    d.querySelector("summary").focus();
+  });
+});

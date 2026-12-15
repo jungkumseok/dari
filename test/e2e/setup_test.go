@@ -262,7 +262,7 @@ func signInWith(t *testing.T, addr string, roots *x509.CertPool, password, secre
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(string(body), "<h1>Overview</h1>") {
+	if !strings.Contains(string(body), "<h1>Clients</h1>") {
 		t.Fatalf("signing in: %d %s", resp.StatusCode, pageError(string(body)))
 	}
 }

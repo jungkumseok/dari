@@ -1,22 +1,39 @@
 {{define "content"}}
+<p class="crumb"><a href="/">Clients</a></p>
 <h1>New client</h1>
 <form method="post" action="/clients/new" class="wide">
-<label>Label <input type="text" name="label" value="{{.Data.Label}}" placeholder="thinkpad" maxlength="64" required autofocus></label>
-<h2>Tunnels</h2>
-<p class="muted">Each tunnel gets its own subdomain of {{.Domain}}. A TCP tunnel also gets a public port{{with .Data.Ports}} from {{.}}{{end}}.</p>
-<table id="tunnel-rows" data-next-port="{{.Data.SuggestPort}}">
-<thead><tr><th>Subdomain</th><th>Type</th><th>Public port (TCP only)</th></tr></thead>
+<section class="panel">
+<div class="panel-head"><h2>Client</h2></div>
+<div class="panel-body">
+<label class="short">Label <input type="text" name="label" value="{{.Data.Label}}" placeholder="thinkpad" maxlength="64" required autofocus></label>
+<p class="hint">A name for the machine. It's only shown to you.</p>
+</div>
+</section>
+
+<section class="panel">
+<div class="panel-head"><h2>Tunnels</h2></div>
+<p class="panel-note">Each tunnel gets its own subdomain of {{.Domain}}. A TCP tunnel also gets a public port{{with .Data.Ports}} from {{.}}{{end}}.</p>
+<table id="tunnel-rows" class="stack inputs" data-next-port="{{.Data.SuggestPort}}">
+<thead><tr><th>Subdomain</th><th>Type</th><th>Public port (TCP only)</th><th><span class="sr-only">Remove</span></th></tr></thead>
 <tbody>{{range .Data.Rows}}<tr class="tunnel-row">
-<td><input type="text" name="name" value="{{.Name}}" placeholder="app1" maxlength="40" autocapitalize="off" spellcheck="false"></td>
-<td><select name="kind">
+<td data-label="Subdomain"><span class="suffixed"><input type="text" name="name" value="{{.Name}}" placeholder="app1" maxlength="40" autocapitalize="off" spellcheck="false"><span class="suffix">.{{$.Domain}}</span></span></td>
+<td data-label="Type"><select name="kind">
 <option value="web"{{if eq .Kind "web"}} selected{{end}}>Web</option>
 <option value="passthrough"{{if eq .Kind "passthrough"}} selected{{end}}>Passthrough</option>
 <option value="tcp"{{if eq .Kind "tcp"}} selected{{end}}>TCP</option>
 </select></td>
-<td><input type="number" name="port" value="{{.Port}}" min="1" max="65535" class="port"></td>
+<td data-label="Public port (TCP only)"><input type="number" name="port" value="{{.Port}}" min="1" max="65535" class="port"></td>
+<td class="row-remove"><button type="button" class="icon remove-row" aria-label="Remove this tunnel" title="Remove this tunnel">×</button></td>
 </tr>{{end}}</tbody>
 </table>
-<p><button type="button" class="secondary" id="add-row">Add another tunnel</button></p>
-<button>Create</button>
+<div class="add-tunnel">
+<button type="button" class="add-row" id="add-row"><span class="plus" aria-hidden="true">+</span> Add another tunnel</button>
+</div>
+</section>
+
+<div class="form-actions">
+<a href="/" class="button secondary">Cancel</a>
+<button>Create client</button>
+</div>
 </form>
 {{end}}

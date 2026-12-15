@@ -1,7 +1,17 @@
 {{define "content"}}
+<p class="crumb"><a href="/">Clients</a> / <a href="/clients/{{.Data.Client.ID}}">{{.Data.Client.Label}}</a></p>
 <h1>Join command for {{.Data.Client.Label}}</h1>
-<p>Run this on the client machine, after installing dari there. The code works once, and expires in 24 hours.</p>
+<section class="panel">
+<div class="panel-body">
+<p class="lead">Run this on the client machine, after installing dari there. The code works once, and expires in 24 hours.</p>
+<div class="command-box">
 <pre class="command" id="join-command">{{.Data.Command}}</pre>
-<p class="warning">This is the only time the command is shown. If it's lost, issue a new join code from the client's page.</p>
-<p><a href="/clients/{{.Data.Client.ID}}">Go to {{.Data.Client.Label}}</a></p>
+<button type="button" class="secondary copy" data-copy="join-command">Copy</button>
+</div>
+<p class="warning-box">This is the only time the command is shown. If it's lost, issue a new join code from the client's page.</p>
+</div>
+</section>
+<div class="form-actions start">
+<a href="/clients/{{.Data.Client.ID}}" class="button">Go to {{.Data.Client.Label}}</a>
+</div>
 {{end}}

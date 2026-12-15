@@ -327,7 +327,7 @@ func TestACMECertificates(t *testing.T) {
 	}
 }
 
-// A name whose check fails shows as a problem on the Overview page, and
+// A name whose check fails shows as a problem on the Clients page, and
 // gets its certificate once DNS is fixed. Removing a web tunnel stops
 // requests for it.
 func TestACMEFailure(t *testing.T) {
@@ -353,7 +353,7 @@ func TestACMEFailure(t *testing.T) {
 	b.signIn()
 	_, page := b.get("/")
 	if !strings.Contains(page, "There is no certificate for "+broken+" yet") || !strings.Contains(page, `href="/clients/`+rec.ID+`"`) {
-		t.Fatalf("the Overview page doesn't show the certificate problem:\n%s", page)
+		t.Fatalf("the Clients page doesn't show the certificate problem:\n%s", page)
 	}
 	for _, p := range a.srv.CertProblems() {
 		t.Logf("problem: %s: %s", p.Name, p.Error)

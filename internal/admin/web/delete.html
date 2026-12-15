@@ -1,8 +1,15 @@
 {{define "content"}}
+<p class="crumb"><a href="/">Clients</a> / <a href="/clients/{{.Data.ID}}">{{.Data.Label}}</a></p>
 <h1>Delete {{.Data.Label}}?</h1>
+<section class="panel danger-zone">
+<div class="panel-body">
 <p>Its connection closes and its key is deleted. {{with .Data.Tunnels}}Its tunnels go too, and their names and ports become free:{{end}}</p>
-{{with .Data.Tunnels}}<ul>{{range .}}<li>{{.Name}} ({{.Address}})</li>{{end}}</ul>{{end}}
+{{with .Data.Tunnels}}<ul class="plain">{{range .}}<li><strong>{{.Name}}</strong> <span class="mono muted">{{.Address}}</span></li>{{end}}</ul>{{end}}
 <p>This can't be undone. The machine would have to join again with a new client record.</p>
-<form method="post" action="/clients/{{.Data.ID}}/delete" class="inline"><button class="danger">Delete {{.Data.Label}}</button></form>
+<div class="form-actions start">
+<form method="post" action="/clients/{{.Data.ID}}/delete" class="inline"><button class="danger solid">Delete {{.Data.Label}}</button></form>
 <a href="/clients/{{.Data.ID}}" class="button secondary">Keep it</a>
+</div>
+</div>
+</section>
 {{end}}

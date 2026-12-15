@@ -1,23 +1,29 @@
 {{define "content"}}
-<h1>Account</h1>
-<section>
-<h2>Change the password</h2>
+<h1>Settings</h1>
+<section class="panel">
+<div class="panel-head"><h2>Password</h2></div>
+<div class="panel-body">
 <form method="post" action="/account/password" class="narrow">
 <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
 <label>New password, at least 12 characters <input type="password" name="new" autocomplete="new-password" minlength="12" required></label>
 <label>New password again <input type="password" name="repeat" autocomplete="new-password" minlength="12" required></label>
 <button>Change password</button>
 </form>
+</div>
 </section>
-<section>
-<h2>Replace the TOTP secret</h2>
-<p>For a new phone, or if the secret may have leaked. You'll scan a new QR code and confirm one code from it.</p>
+<section class="panel">
+<div class="panel-head"><h2>Authenticator app</h2></div>
+<div class="panel-body split">
+<p>Replace the TOTP secret for a new phone, or if the secret may have leaked. You'll scan a new QR code and confirm one code from it.</p>
 <form method="post" action="/account/totp" class="inline"><button class="secondary">Replace TOTP</button></form>
+</div>
 </section>
-<section>
-<h2>Sign out everywhere</h2>
-<p>Ends every session, this one included.</p>
-<form method="post" action="/account/signout-everywhere" class="inline"><button class="secondary">Sign out everywhere</button></form>
+<section class="panel">
+<div class="panel-head"><h2>Sessions</h2></div>
+<div class="panel-body split">
+<p>Sign out everywhere ends every session, this one included.</p>
+<form method="post" action="/account/signout-everywhere" class="inline"><button class="danger">Sign out everywhere</button></form>
+</div>
 </section>
-<p class="muted">Locked out? On the server, run <code>sudo dari server reset-admin</code>.</p>
+<p class="muted small">Locked out? On the server, run <code>sudo dari server reset-admin</code>.</p>
 {{end}}

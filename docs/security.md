@@ -233,7 +233,7 @@ The admin web app is at the server's own name, `https://tunnel.example.com`.
   recommended setting), with a random salt. At most two checks run at once.
 - **Sessions.** Kept in memory only. A session ends after 30 minutes unused
   or 12 hours in all, and every session ends when the server restarts.
-  **Sign out everywhere** on the Account page ends them all.
+  **Sign out everywhere** under Account → Settings ends them all.
 - **Failed sign-ins.** Five failures from one address block it for 15
   minutes.
 - **Activity log.** Sign-ins, failed sign-ins, sign-outs and every change
@@ -344,7 +344,7 @@ certificate is logged if it comes from a public authority.
   newest code works. If someone used it first, delete the client, or issue a
   new code and join with it.
 - **The admin password or authenticator leaked.** Change the password, set
-  up a new authenticator on the Account page, and click **Sign out
+  up a new authenticator under Account → Settings, and click **Sign out
   everywhere**. If you can't sign in, run `sudo dari server reset-admin` on
   the VPS. Check the Activity page for changes you didn't make.
 - **The VPS is compromised.** Assume Web traffic and the admin account are

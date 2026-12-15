@@ -125,7 +125,7 @@ func (b *browser) mustPost(path string, form url.Values) string {
 func (b *browser) signIn() {
 	b.t.Helper()
 	status, body := b.post("/signin", url.Values{"password": {b.password}, "code": {b.code()}})
-	if status != http.StatusOK || !strings.Contains(body, "<h1>Overview</h1>") {
+	if status != http.StatusOK || !strings.Contains(body, "<h1>Clients</h1>") {
 		b.t.Fatalf("signing in: %d\n%s", status, pageError(body))
 	}
 }

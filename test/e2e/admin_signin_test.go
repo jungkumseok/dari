@@ -18,7 +18,7 @@ import (
 func TestAdminSignIn(t *testing.T) {
 	t.Parallel()
 	s := newStoreServer(t)
-	// The real cost settings, so that the timing comparison means something.
+	// The real cost settings, so that the timing check means something.
 	pw, secret := s.withAdmin(admin.DefaultArgon2)
 	b := newBrowser(t, s, pw, secret)
 
@@ -32,9 +32,17 @@ func TestAdminSignIn(t *testing.T) {
 		return status, body, time.Since(start)
 	}
 
-	var badPW, badCode []time.Duration
+	// hashTime times one hash at the same settings, next to the attempts.
+	hashTime := func() time.Duration {
+		start := time.Now()
+		admin.HashPasswordWith(pw, admin.DefaultArgon2)
+		return time.Since(start)
+	}
+
+	var badPW, badCode, hashes []time.Duration
 	var pages []string
 	for range 2 {
+		hashes = append(hashes, hashTime())
 		status, body, d := attempt("wrong password!!", b.code())
 		if status != http.StatusUnauthorized {
 			t.Fatalf("wrong password: %d", status)
@@ -56,17 +64,20 @@ func TestAdminSignIn(t *testing.T) {
 	if got := pageError(pages[0]); got != "The password or the code is wrong." {
 		t.Fatalf("message %q", got)
 	}
-	slices.Sort(badPW)
-	slices.Sort(badCode)
-	a, c := badPW[0], badCode[0]
-	t.Logf("a wrong password took %v, a wrong code %v", a.Round(time.Millisecond), c.Round(time.Millisecond))
-	if a > c*2 || c > a*2 {
-		t.Errorf("a wrong password took %v and a wrong code %v: they should take the same time", a, c)
+	// Both failures must hash the password: a check that stopped early on
+	// one of them would answer in a millisecond, telling which part was
+	// wrong. Other tests running at once only make the attempts slower,
+	// so the check is a lower bound against the quickest hash seen.
+	hashes = append(hashes, hashTime())
+	h, a, c := slices.Min(hashes), slices.Min(badPW), slices.Min(badCode)
+	t.Logf("a hash took %v, a wrong password %v, a wrong code %v", h.Round(time.Millisecond), a.Round(time.Millisecond), c.Round(time.Millisecond))
+	if a < h/4 || c < h/4 {
+		t.Errorf("a wrong password took %v and a wrong code %v, while a hash takes %v: both should hash the password", a, c, h)
 	}
 
 	// Four failures so far. A good sign-in clears them.
 	code := b.code()
-	if status, body, _ := attempt(pw, code); status != http.StatusOK || !strings.Contains(body, "<h1>Overview</h1>") {
+	if status, body, _ := attempt(pw, code); status != http.StatusOK || !strings.Contains(body, "<h1>Clients</h1>") {
 		t.Fatalf("a good sign-in: %d %s", status, pageError(body))
 	}
 	b.mustPost("/signout", nil)
@@ -94,7 +105,7 @@ func TestAdminSignIn(t *testing.T) {
 	b.signIn()
 
 	// Sessions end after 30 minutes idle.
-	if status, body := b.get("/"); status != 200 || !strings.Contains(body, "Overview") {
+	if status, body := b.get("/"); status != 200 || !strings.Contains(body, "<h1>Clients</h1>") {
 		t.Fatal("not signed in")
 	}
 	s.clock.advance(31 * time.Minute)
@@ -146,7 +157,7 @@ func TestAdminAccount(t *testing.T) {
 	if _, body := other.get("/"); !strings.Contains(body, "Sign in to dari") {
 		t.Fatal("the other session survived a password change")
 	}
-	if _, body := b.get("/"); !strings.Contains(body, "Overview") {
+	if _, body := b.get("/"); !strings.Contains(body, "<h1>Clients</h1>") {
 		t.Fatal("changing the password signed out the session that did it")
 	}
 

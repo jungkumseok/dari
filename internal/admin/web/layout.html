@@ -7,22 +7,28 @@
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/app.js" defer></script>
 </head>
-<body>
+<body{{if not .SignedIn}} class="bare"{{end}}>
 {{if .SignedIn}}<header>
 <nav>
 <a href="/" class="brand">dari</a><span class="domain">{{.Domain}}</span>
-<a href="/">Overview</a>
-<a href="/clients/new">New client</a>
-<a href="/activity">Activity</a>
-<a href="/account">Account</a>
-<form method="post" action="/signout" class="inline"><button class="link">Sign out</button></form>
+<a href="/"{{if eq .Nav "clients"}} aria-current="page"{{end}}>Clients</a>
+<a href="/activity"{{if eq .Nav "activity"}} aria-current="page"{{end}}>Activity</a>
+<details class="menu">
+<summary{{if eq .Nav "account"}} aria-current="page"{{end}}>Account</summary>
+<div class="menu-items">
+<a href="/account">Settings</a>
+<hr>
+<form method="post" action="/signout"><button class="danger">Sign out</button></form>
+</div>
+</details>
 </nav>
 </header>{{end}}
 <main>
-{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
-{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .SignedIn}}{{template "alerts" .}}{{end}}
 {{template "content" .}}
 </main>
 </body>
 </html>
 {{end}}
+{{define "alerts"}}{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}{{end}}

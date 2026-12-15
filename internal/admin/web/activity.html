@@ -1,8 +1,10 @@
 {{define "content"}}
 <h1>Activity</h1>
 <p class="muted">Sign-ins, failed sign-ins and every admin action, newest first. Entries are kept for 90 days.</p>
-{{if .Data}}<table class="activity">
+<section class="panel">
+{{if .Data}}<table class="activity stack">
 <thead><tr><th>Time</th><th>Address</th><th>What happened</th></tr></thead>
-<tbody>{{range .Data}}<tr class="ev-{{.Kind}}"><td class="nowrap">{{when .Time}}</td><td>{{if .Address}}{{.Address}}{{else}}on the server{{end}}</td><td>{{.Detail}}</td></tr>{{end}}</tbody>
-</table>{{else}}<p>Nothing yet.</p>{{end}}
+<tbody>{{range .Data}}<tr class="ev-{{.Kind}}"><td data-label="Time" class="nowrap time">{{when .Time}}</td><td data-label="Address" class="mono">{{if .Address}}{{.Address}}{{else}}on the server{{end}}</td><td data-label="What happened"><span class="ev">{{.Detail}}</span></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="empty">Nothing yet.</p>{{end}}
+</section>
 {{end}}

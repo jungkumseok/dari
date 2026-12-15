@@ -397,7 +397,7 @@ func packageBrowser(t *testing.T, ip string, roots *x509.CertPool, password, sec
 		}
 		return err == nil
 	})
-	if status, body := br.post("/signin", url.Values{"password": {password}, "code": {code}}); status != http.StatusOK || !strings.Contains(body, "<h1>Overview</h1>") {
+	if status, body := br.post("/signin", url.Values{"password": {password}, "code": {code}}); status != http.StatusOK || !strings.Contains(body, "<h1>Clients</h1>") {
 		t.Fatalf("signing in: %d\n%s", status, pageError(body))
 	}
 	return br

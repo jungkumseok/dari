@@ -117,7 +117,7 @@ func TestAdminRefusesOtherPages(t *testing.T) {
 	if len(s.srv.Status()) != 1 {
 		t.Fatal("a client was created")
 	}
-	if _, body := b.get("/"); !strings.Contains(body, "Overview") {
+	if _, body := b.get("/"); !strings.Contains(body, "<h1>Clients</h1>") {
 		t.Fatal("the admin was signed out")
 	}
 	_, act := b.get("/activity")
@@ -208,7 +208,7 @@ func TestAdminHostileAppInChrome(t *testing.T) {
 	}
 	// A cross-origin frame can't be read from the page, so ask Chrome
 	// what each frame shows. An admin page that rendered in a frame would
-	// carry its title, such as "Overview · dari".
+	// carry its title, such as "Clients · dari".
 	frames := br.iframes()
 	t.Logf("frames: %q", frames)
 	if len(frames) < 2 {

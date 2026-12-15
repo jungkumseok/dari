@@ -33,6 +33,19 @@ type pageData struct {
 	Error    string
 	Notice   string
 	Data     any
+	Nav      string // the top menu item to mark: clients, activity or account
+}
+
+// navSection maps each page to the top menu item it belongs under.
+var navSection = map[string]string{
+	"overview":  "clients",
+	"newclient": "clients",
+	"client":    "clients",
+	"joined":    "clients",
+	"delete":    "clients",
+	"activity":  "activity",
+	"account":   "account",
+	"totp":      "account",
 }
 
 var pageNames = []string{"signin", "overview", "newclient", "client", "joined", "delete", "activity", "account", "totp", "notfound"}
@@ -59,6 +72,7 @@ func (a *App) parsePages() error {
 
 func (a *App) render(w http.ResponseWriter, status int, page string, pd pageData) {
 	pd.Domain = a.cfg.Backend.Domain()
+	pd.Nav = navSection[page]
 	var buf bytes.Buffer
 	if err := a.pages[page].ExecuteTemplate(&buf, "layout", pd); err != nil {
 		a.log.Error("admin: can't render a page", "page", page, "error", err)
@@ -214,7 +228,7 @@ func (a *App) signOut(w http.ResponseWriter, r *http.Request, s *session) {
 	http.Redirect(w, r, "/signin", http.StatusSeeOther)
 }
 
-// Overview and states.
+// The Clients page and states.
 
 type problem struct {
 	ClientID, Label, Tunnel, Text string
@@ -235,7 +249,7 @@ func (a *App) overview(w http.ResponseWriter, r *http.Request, s *session) {
 		}
 	}
 	problems = append(problems, a.certProblems(clients)...)
-	a.render(w, http.StatusOK, "overview", pageData{Title: "Overview", SignedIn: true, Data: struct {
+	a.render(w, http.StatusOK, "overview", pageData{Title: "Clients", SignedIn: true, Data: struct {
 		Clients  []server.ClientStatus
 		Problems []problem
 	}{clients, problems}})
@@ -636,7 +650,7 @@ func (a *App) activityPage(w http.ResponseWriter, r *http.Request, s *session) {
 // Account.
 
 func (a *App) accountPage(w http.ResponseWriter, r *http.Request, s *session) {
-	a.render(w, http.StatusOK, "account", pageData{Title: "Account", SignedIn: true})
+	a.render(w, http.StatusOK, "account", pageData{Title: "Settings", SignedIn: true})
 }
 
 // checkCurrent checks the current password on an account page, as a
@@ -659,7 +673,7 @@ func (a *App) checkCurrent(r *http.Request, pw string) bool {
 
 func (a *App) changePassword(w http.ResponseWriter, r *http.Request, s *session) {
 	fail := func(msg string) {
-		a.render(w, http.StatusUnprocessableEntity, "account", pageData{Title: "Account", SignedIn: true, Error: msg})
+		a.render(w, http.StatusUnprocessableEntity, "account", pageData{Title: "Settings", SignedIn: true, Error: msg})
 	}
 	if !a.checkCurrent(r, r.PostFormValue("current")) {
 		fail("The current password is wrong.")
@@ -687,13 +701,13 @@ func (a *App) changePassword(w http.ResponseWriter, r *http.Request, s *session)
 	}
 	a.sessions.endOthers(s)
 	a.record(r, evAction, "Changed the admin password, and signed out every other session")
-	a.render(w, http.StatusOK, "account", pageData{Title: "Account", SignedIn: true, Notice: "The password is changed. Every other session is signed out."})
+	a.render(w, http.StatusOK, "account", pageData{Title: "Settings", SignedIn: true, Notice: "The password is changed. Every other session is signed out."})
 }
 
 func (a *App) startTOTP(w http.ResponseWriter, r *http.Request, s *session) {
 	key, err := NewTOTP(a.cfg.Backend.Domain())
 	if err != nil {
-		a.render(w, http.StatusInternalServerError, "account", pageData{Title: "Account", SignedIn: true, Error: sentence(err)})
+		a.render(w, http.StatusInternalServerError, "account", pageData{Title: "Settings", SignedIn: true, Error: sentence(err)})
 		return
 	}
 	a.sessions.update(s, func(s *session) { s.pendingTOTP = key.String() })
@@ -761,7 +775,7 @@ func (a *App) confirmTOTP(w http.ResponseWriter, r *http.Request, s *session) {
 	a.sessions.update(s, func(s *session) { s.pendingTOTP = "" })
 	a.sessions.endOthers(s)
 	a.record(r, evAction, "Replaced the TOTP secret, and signed out every other session")
-	a.render(w, http.StatusOK, "account", pageData{Title: "Account", SignedIn: true, Notice: "The TOTP secret is replaced. Use the new entry in your authenticator app from now on. Every other session is signed out."})
+	a.render(w, http.StatusOK, "account", pageData{Title: "Settings", SignedIn: true, Notice: "The TOTP secret is replaced. Use the new entry in your authenticator app from now on. Every other session is signed out."})
 }
 
 func (a *App) signOutEverywhere(w http.ResponseWriter, r *http.Request, s *session) {
