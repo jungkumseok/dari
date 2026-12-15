@@ -1,7 +1,21 @@
 # The package's changelog, in chglog's format; nfpm turns it into
 # /usr/share/doc/dari/changelog.gz. Add an entry for each release.
-- semver: 0.2.1-1
+- semver: 0.2.2-1
   # Later than the last entry's date, which lintian requires.
+  date: 2026-12-15T12:00:00Z
+  packager: Kumseok Jung <dev@jungabyte.com>
+  changes:
+    - note: "Admin web app: a cleaner look, and every page now fits a phone screen."
+    - note: "Overview is now Clients, and has the New client button."
+    - note: "Settings and Sign out moved into an Account menu."
+    - note: "A client's actions sit beside its details on the client's page."
+    - note: "Each tunnel's actions are in a menu on its row."
+    - note: "The add-a-tunnel form sits at the end of the tunnel list."
+    - note: "The join command has a Copy button."
+  deb:
+    distributions: [unstable]
+    urgency: medium
+- semver: 0.2.1-1
   date: 2026-12-15T00:00:00Z
   packager: Kumseok Jung <dev@jungabyte.com>
   changes:

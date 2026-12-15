@@ -397,7 +397,9 @@ func packageBrowser(t *testing.T, ip string, roots *x509.CertPool, password, sec
 		}
 		return err == nil
 	})
-	if status, body := br.post("/signin", url.Values{"password": {password}, "code": {code}}); status != http.StatusOK || !strings.Contains(body, "<h1>Clients</h1>") {
+	// The upgrade test signs in to the released version too, so this
+	// looks for what every version's pages have once signed in.
+	if status, body := br.post("/signin", url.Values{"password": {password}, "code": {code}}); status != http.StatusOK || !strings.Contains(body, `action="/signout"`) {
 		t.Fatalf("signing in: %d\n%s", status, pageError(body))
 	}
 	return br
