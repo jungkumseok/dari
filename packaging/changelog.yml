@@ -1,7 +1,17 @@
 # The package's changelog, in chglog's format; nfpm turns it into
 # /usr/share/doc/dari/changelog.gz. Add an entry for each release.
-- semver: 0.2.0-1
+- semver: 0.2.1-1
   # Later than the last entry's date, which lintian requires.
+  date: 2026-12-15T00:00:00Z
+  packager: Kumseok Jung <dev@jungabyte.com>
+  changes:
+    - note: "server reset-admin: a running server takes the request only from root."
+    - note: "Before, a dari group member could reset the admin account through the"
+    - note: "server's control socket."
+  deb:
+    distributions: [unstable]
+    urgency: medium
+- semver: 0.2.0-1
   date: 2026-12-14T17:00:00Z
   packager: Kumseok Jung <dev@jungabyte.com>
   # Each note is one line of the Debian changelog; lintian wants lines of

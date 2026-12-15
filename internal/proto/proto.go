@@ -34,7 +34,7 @@ const MaxTunnelsPerClient = 32
 const StreamsPerTunnel = 256
 
 // baseVersion is the program version when the build carries none.
-const baseVersion = "0.2.0"
+const baseVersion = "0.2.1"
 
 // Version returns the program version. A release build takes it from the
 // module version that the Go toolchain stamps from the git tag.
