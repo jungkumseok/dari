@@ -198,7 +198,7 @@ func (s *storeServer) createClient(label string) (server.ClientRecord, string) {
 		{Name: label + "-web", Kind: proto.KindWeb},
 		{Name: label + "-pass", Kind: proto.KindPassthrough},
 		{Name: label + "-tcp", Kind: proto.KindTCP, Port: port},
-	})
+	}, 0)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestJoinCodeExpires(t *testing.T) {
 	rec, _ := s.createClient("laptop")
 
 	s.clock.advance(24*time.Hour - time.Minute)
-	other, _ := s.srv.IssueJoinCode(rec.ID) // a fresh code, to show the clock works
+	other, _ := s.srv.IssueJoinCode(rec.ID, 0) // a fresh code, to show the clock works
 	s.clock.advance(2 * time.Minute)
 	_, err := client.Join(context.Background(), s.clientConfig(rec.ID), other)
 	if err != nil {
@@ -286,6 +286,56 @@ func TestJoinCodeExpires(t *testing.T) {
 	_, err = client.Join(context.Background(), s.clientConfig("zzzzzz"), proto.NewJoinCode("zzzzzz"))
 	if joinErrCode(err) != proto.ErrJoinExpired {
 		t.Fatalf("an unknown client: %v, want join_expired", err)
+	}
+}
+
+// An admin can give a join code a longer or shorter life than 24 hours, up
+// to 30 days.
+func TestJoinCodeLifetime(t *testing.T) {
+	t.Parallel()
+	s := newStoreServer(t)
+	week := 7 * 24 * time.Hour
+	rec, code, err := s.srv.CreateClient("colleague", []server.TunnelSpec{{Name: "colleague-web"}}, week)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := s.srv.ClientStatus(rec.ID)
+	if d := st.JoinExpires.Sub(s.clock.now()); !st.JoinPending || d < week-time.Minute || d > week {
+		t.Fatalf("a week-long code: pending %v, expires in %v", st.JoinPending, d)
+	}
+	other, _ := s.createClient("short")
+	short, err := s.srv.IssueJoinCode(other.ID, 3*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Past 3 days, the 3-day code no longer works, and the week-long one does.
+	s.clock.advance(3*24*time.Hour + time.Second)
+	if _, err := client.Join(context.Background(), s.clientConfig(other.ID), short); joinErrCode(err) != proto.ErrJoinExpired {
+		t.Fatalf("a 3-day code after 3 days: %v, want join_expired", err)
+	}
+	if st, _ := s.srv.ClientStatus(other.ID); st.JoinPending || !st.JoinExpires.IsZero() {
+		t.Fatalf("after its code expired: pending %v, expires %v", st.JoinPending, st.JoinExpires)
+	}
+	s.clock.advance(4*24*time.Hour - 2*time.Minute)
+	if _, err := client.Join(context.Background(), s.clientConfig(rec.ID), code); err != nil {
+		t.Fatalf("a week-long code after 6 days and 23 hours: %v", err)
+	}
+	if st, _ := s.srv.ClientStatus(rec.ID); st.JoinPending || !st.JoinExpires.IsZero() {
+		t.Fatalf("after joining: pending %v, expires %v", st.JoinPending, st.JoinExpires)
+	}
+
+	// 30 days is the most.
+	if _, err := s.srv.IssueJoinCode(rec.ID, proto.MaxJoinCodeLifetime); err != nil {
+		t.Fatalf("a 30-day code: %v", err)
+	}
+	for _, d := range []time.Duration{proto.MaxJoinCodeLifetime + time.Second, -time.Hour} {
+		if _, err := s.srv.IssueJoinCode(rec.ID, d); err == nil || err.Error() != "a join code can work for up to 30 days" {
+			t.Fatalf("a code lasting %v: %v", d, err)
+		}
+		if _, _, err := s.srv.CreateClient("too-long", []server.TunnelSpec{{Name: "too-long"}}, d); err == nil {
+			t.Fatalf("a client whose code lasts %v was created", d)
+		}
 	}
 }
 
@@ -361,7 +411,7 @@ func TestJoinReplacesOldMachine(t *testing.T) {
 	oldClient := runClient(t, old)
 	waitFor(t, 10*time.Second, "old machine connects", oldClient.Connected)
 
-	code2, err := s.srv.IssueJoinCode(rec.ID)
+	code2, err := s.srv.IssueJoinCode(rec.ID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +474,7 @@ func TestCreateClientChecks(t *testing.T) {
 		{server.TunnelSpec{Name: "admin"}, "reserved"},
 	}
 	for _, c := range cases {
-		_, _, err := s.srv.CreateClient("second", []server.TunnelSpec{c.spec})
+		_, _, err := s.srv.CreateClient("second", []server.TunnelSpec{c.spec}, 0)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%+v: %v, want an error containing %q", c.spec, err, c.want)
 		}

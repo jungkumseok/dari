@@ -3,7 +3,7 @@
 <h1>Join command for {{.Data.Client.Label}}</h1>
 <section class="panel">
 <div class="panel-body">
-<p class="lead">Run this on the client machine, after installing dari there. The code works once, and expires in 24 hours.</p>
+<p class="lead">Run this on the client machine, after installing dari there. The code works once, {{with .Data.Lifetime}}for {{.}}, {{end}}until {{when .Data.Client.JoinExpires}}.</p>
 <div class="command-box">
 <pre class="command" id="join-command">{{.Data.Command}}</pre>
 <button type="button" class="secondary copy" data-copy="join-command">Copy</button>

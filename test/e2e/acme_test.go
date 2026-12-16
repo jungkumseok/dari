@@ -267,7 +267,7 @@ func TestACMECertificates(t *testing.T) {
 			// only Pebble's root as it would trust only the public roots,
 			// joins and attaches an app. The address works with no restart.
 			added := time.Now()
-			rec, code, err := a.srv.CreateClient("laptop", []server.TunnelSpec{{Name: web1, Kind: proto.KindWeb}})
+			rec, code, err := a.srv.CreateClient("laptop", []server.TunnelSpec{{Name: web1, Kind: proto.KindWeb}}, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -336,7 +336,7 @@ func TestACMEFailure(t *testing.T) {
 	a.waitCert(t, domain, 30*time.Second)
 	broken := host("broken")
 	a.dns.setMissing(broken, true)
-	rec, _, err := a.srv.CreateClient("laptop", []server.TunnelSpec{{Name: "broken", Kind: proto.KindWeb}})
+	rec, _, err := a.srv.CreateClient("laptop", []server.TunnelSpec{{Name: "broken", Kind: proto.KindWeb}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestACMEPassthroughApp(t *testing.T) {
 	tlsLn := tls.NewListener(ln, &tls.Config{GetCertificate: appCerts.GetCertificate, NextProtos: []string{"http/1.1", "acme-tls/1"}})
 	go http.Serve(tlsLn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "the app's own certificate") }))
 
-	rec, code, err := a.srv.CreateClient("laptop", []server.TunnelSpec{{Name: pass, Kind: proto.KindPassthrough}})
+	rec, code, err := a.srv.CreateClient("laptop", []server.TunnelSpec{{Name: pass, Kind: proto.KindPassthrough}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

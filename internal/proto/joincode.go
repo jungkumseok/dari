@@ -10,8 +10,13 @@ import (
 	"time"
 )
 
-// JoinCodeLifetime is how long a join code works.
+// JoinCodeLifetime is how long a join code works, unless the admin picks
+// another lifetime when issuing it.
 const JoinCodeLifetime = 24 * time.Hour
+
+// MaxJoinCodeLifetime is the longest lifetime an admin can pick. A code that
+// works longer is a longer window for anyone who intercepts it.
+const MaxJoinCodeLifetime = 30 * 24 * time.Hour
 
 // idAlphabet is Crockford's base32 alphabet: no I, L, O or U, so codes read
 // aloud or copied by hand don't mix up characters.

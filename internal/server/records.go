@@ -55,8 +55,14 @@ type TunnelSpec struct {
 const MaxLabelLength = 64
 
 // CreateClient registers a client with its tunnels, and returns its record
-// and its join code. The code is shown once: only its hash is kept.
-func (s *Server) CreateClient(label string, specs []TunnelSpec) (ClientRecord, string, error) {
+// and its join code. The code works for lifetime, or for
+// proto.JoinCodeLifetime if that is 0. It is shown once: only its hash is
+// kept.
+func (s *Server) CreateClient(label string, specs []TunnelSpec, lifetime time.Duration) (ClientRecord, string, error) {
+	lifetime, err := joinLifetime(lifetime)
+	if err != nil {
+		return ClientRecord{}, "", err
+	}
 	label = strings.TrimSpace(label)
 	if label == "" || len(label) > MaxLabelLength {
 		return ClientRecord{}, "", fmt.Errorf("a label is 1 to %d characters long", MaxLabelLength)
@@ -99,7 +105,7 @@ func (s *Server) CreateClient(label string, specs []TunnelSpec) (ClientRecord, s
 		ID:              id,
 		Label:           label,
 		JoinCodeHash:    proto.HashJoinCode(code),
-		JoinCodeExpires: now.Add(proto.JoinCodeLifetime),
+		JoinCodeExpires: now.Add(lifetime),
 	}
 	if err := s.persistClientLocked(rec); err != nil {
 		return ClientRecord{}, "", err
@@ -160,9 +166,14 @@ func (s *Server) checkTunnelLocked(sp TunnelSpec) error {
 	return nil
 }
 
-// IssueJoinCode makes a new join code for a client. The current key keeps
-// working until a machine joins with the new code, which then replaces it.
-func (s *Server) IssueJoinCode(clientID string) (string, error) {
+// IssueJoinCode makes a new join code for a client, working for lifetime,
+// or for proto.JoinCodeLifetime if that is 0. The current key keeps working
+// until a machine joins with the new code, which then replaces it.
+func (s *Server) IssueJoinCode(clientID string, lifetime time.Duration) (string, error) {
+	lifetime, err := joinLifetime(lifetime)
+	if err != nil {
+		return "", err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.clients[clientID]
@@ -172,12 +183,24 @@ func (s *Server) IssueJoinCode(clientID string) (string, error) {
 	code := proto.NewJoinCode(clientID)
 	rec := c.rec
 	rec.JoinCodeHash = proto.HashJoinCode(code)
-	rec.JoinCodeExpires = s.cfg.Now().Add(proto.JoinCodeLifetime)
+	rec.JoinCodeExpires = s.cfg.Now().Add(lifetime)
 	if err := s.persistClientLocked(rec); err != nil {
 		return "", err
 	}
 	c.rec = rec
 	return code, nil
+}
+
+// joinLifetime checks how long a new join code is to work. 0 means the
+// default.
+func joinLifetime(d time.Duration) (time.Duration, error) {
+	switch {
+	case d == 0:
+		return proto.JoinCodeLifetime, nil
+	case d < 0 || d > proto.MaxJoinCodeLifetime:
+		return 0, fmt.Errorf("a join code can work for up to %d days", proto.MaxJoinCodeLifetime/(24*time.Hour))
+	}
+	return d, nil
 }
 
 // Client returns a client's record.
@@ -260,6 +283,8 @@ type ClientStatus struct {
 	Version     string    `json:"version,omitempty"`
 	LastSeen    time.Time `json:"last_seen,omitzero"`
 	JoinPending bool      `json:"join_pending,omitempty"`
+	// JoinExpires is when the waiting join code stops working.
+	JoinExpires time.Time `json:"join_expires,omitzero"`
 	// KeyConflict is set while another machine with the same key keeps
 	// trying to sign in, as after copying a disk image.
 	KeyConflict *KeyConflict   `json:"key_conflict,omitempty"`
@@ -329,6 +354,9 @@ func (s *Server) ClientStatus(id string) (ClientStatus, bool) {
 		Label:       c.rec.Label,
 		LastSeen:    c.rec.LastSeen,
 		JoinPending: len(c.rec.JoinCodeHash) > 0 && s.cfg.Now().Before(c.rec.JoinCodeExpires),
+	}
+	if cs.JoinPending {
+		cs.JoinExpires = c.rec.JoinCodeExpires
 	}
 	if !c.rivalFirst.IsZero() && c.rivalLast.Sub(c.rivalFirst) >= conflictAfter && s.cfg.Now().Sub(c.rivalLast) <= conflictExpiry {
 		cs.KeyConflict = &KeyConflict{Address: c.rivalAddr, Since: c.rivalFirst, Last: c.rivalLast}

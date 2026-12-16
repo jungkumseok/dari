@@ -422,6 +422,79 @@ func TestAdminRegisterAndChange(t *testing.T) {
 
 // A name or port can't be assigned twice, even from two browser tabs at
 // once.
+// The New client page and the Issue a join code button let the admin pick
+// how long the code works.
+func TestAdminJoinCodeLifetime(t *testing.T) {
+	t.Parallel()
+	s := newStoreServer(t)
+	pw, secret := s.withAdmin(cheapArgon2)
+	b := newBrowser(t, s, pw, secret)
+	b.signIn()
+
+	// The default is 24 hours, and it's chosen on the form.
+	if _, page := b.get("/clients/new"); !strings.Contains(page, `<option value="24h" selected>24 hours</option>`) {
+		t.Fatal("the New client page doesn't offer 24 hours by default")
+	}
+	expiresIn := func(id string) time.Duration {
+		t.Helper()
+		st, _ := s.srv.ClientStatus(id)
+		return st.JoinExpires.Sub(s.clock.now()).Round(time.Hour)
+	}
+	id, _ := b.createClient("default", server.TunnelSpec{Name: "default1"})
+	if d := expiresIn(id); d != 24*time.Hour {
+		t.Fatalf("a code from a form without a lifetime expires in %v, want 24h", d)
+	}
+
+	// A week, for a colleague.
+	body := b.mustPost("/clients/new", url.Values{"label": {"colleague"}, "name": {"colleague1"}, "kind": {"web"}, "port": {""}, "expires": {"7d"}})
+	m := commandRE.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no join command on the page:\n%s", body)
+	}
+	id, _ = proto.ParseJoinCode(m[2])
+	if d := expiresIn(id); d != 7*24*time.Hour {
+		t.Fatalf("a 7-day code expires in %v", d)
+	}
+	st, _ := s.srv.ClientStatus(id)
+	until := st.JoinExpires.UTC().Format("2006-01-02 15:04:05 UTC")
+	if !strings.Contains(body, "The code works once, for 7 days, until "+until+".") {
+		t.Fatalf("the join page doesn't say how long the code works:\n%s", body)
+	}
+	if _, page := b.get("/clients/" + id); !strings.Contains(page, "A join code is waiting to be used, until "+until+".") {
+		t.Fatal("the client's page doesn't say until when its code works")
+	}
+
+	// A new code for 30 days, from the client's page.
+	b.mustPost("/clients/"+id+"/join-code", url.Values{"expires": {"30d"}})
+	if d := expiresIn(id); d != 30*24*time.Hour {
+		t.Fatalf("a 30-day code expires in %v", d)
+	}
+
+	// Anything else is refused, and the form keeps what was typed.
+	status, body := b.post("/clients/new", url.Values{"label": {"odd"}, "name": {"odd1"}, "kind": {"web"}, "port": {""}, "expires": {"365d"}})
+	if status != http.StatusUnprocessableEntity || pageError(body) != "Pick how long the join code works." || !strings.Contains(body, `value="odd1"`) {
+		t.Fatalf("a 365-day code: %d %q", status, pageError(body))
+	}
+	if _, ok := s.srv.ClientStatus("odd"); ok || strings.Contains(fmt.Sprint(s.srv.Status()), "odd") {
+		t.Fatal("a client was created with a 365-day code")
+	}
+	status, body = b.post("/clients/"+id+"/join-code", url.Values{"expires": {"1y"}})
+	if status != http.StatusUnprocessableEntity || pageError(body) != "Pick how long the join code works." {
+		t.Fatalf("a 1-year code: %d %q", status, pageError(body))
+	}
+	if d := expiresIn(id); d != 30*24*time.Hour {
+		t.Fatalf("after a refused new code, the code expires in %v, want the 30 days from before", d)
+	}
+
+	// The activity log says how long each code works.
+	_, page := b.get("/activity")
+	for _, want := range []string{"and a join code that works for 7 days", "which works for 30 days"} {
+		if !strings.Contains(unescape(page), want) {
+			t.Fatalf("the activity log doesn't say %q", want)
+		}
+	}
+}
+
 func TestAdminTwoTabs(t *testing.T) {
 	t.Parallel()
 	s := newStoreServer(t)

@@ -342,10 +342,42 @@ type newClientData struct {
 	Rows        []tunnelRow
 	SuggestPort int
 	Ports       string
+	Lifetimes   []joinLifetime
+	Lifetime    string // the chosen joinLifetime's Value
+}
+
+// A joinLifetime is one of the lifetimes the forms offer for a join code. A
+// longer one gives someone else time to run the join command; the code still
+// works only once.
+type joinLifetime struct {
+	Value string // the form value
+	Text  string
+	D     time.Duration
+}
+
+var joinLifetimes = []joinLifetime{
+	{"24h", "24 hours", proto.JoinCodeLifetime},
+	{"3d", "3 days", 3 * 24 * time.Hour},
+	{"7d", "7 days", 7 * 24 * time.Hour},
+	{"30d", "30 days", proto.MaxJoinCodeLifetime},
+}
+
+// parseLifetime reads the lifetime picked on a form. A form sent without one
+// gets the default.
+func parseLifetime(v string) (joinLifetime, error) {
+	if v == "" {
+		return joinLifetimes[0], nil
+	}
+	for _, l := range joinLifetimes {
+		if l.Value == v {
+			return l, nil
+		}
+	}
+	return joinLifetimes[0], fmt.Errorf("Pick how long the join code works.")
 }
 
 func (a *App) newClientData() newClientData {
-	d := newClientData{SuggestPort: a.cfg.Backend.SuggestPort(), Ports: a.cfg.Backend.TCPPorts().String()}
+	d := newClientData{SuggestPort: a.cfg.Backend.SuggestPort(), Ports: a.cfg.Backend.TCPPorts().String(), Lifetimes: joinLifetimes, Lifetime: joinLifetimes[0].Value}
 	d.Rows = []tunnelRow{{Kind: proto.KindWeb, Port: portText(d.SuggestPort)}}
 	return d
 }
@@ -381,10 +413,11 @@ func (a *App) createClient(w http.ResponseWriter, r *http.Request, s *session) {
 	r.ParseForm()
 	d := a.newClientData()
 	d.Label = strings.TrimSpace(r.PostFormValue("label"))
+	life, formErr := parseLifetime(r.PostFormValue("expires"))
+	d.Lifetime = life.Value
 	names, kinds, ports := r.PostForm["name"], r.PostForm["kind"], r.PostForm["port"]
 	d.Rows = nil
 	var specs []server.TunnelSpec
-	var formErr error
 	for i := range names {
 		row := tunnelRow{Name: names[i]}
 		if i < len(kinds) {
@@ -412,7 +445,7 @@ func (a *App) createClient(w http.ResponseWriter, r *http.Request, s *session) {
 	var rec server.ClientRecord
 	var code string
 	if formErr == nil {
-		rec, code, formErr = a.cfg.Backend.CreateClient(d.Label, specs)
+		rec, code, formErr = a.cfg.Backend.CreateClient(d.Label, specs, life.D)
 	}
 	if formErr != nil {
 		a.render(w, http.StatusUnprocessableEntity, "newclient", pageData{Title: "New client", SignedIn: true, Error: sentence(formErr), Data: d})
@@ -426,8 +459,8 @@ func (a *App) createClient(w http.ResponseWriter, r *http.Request, s *session) {
 			parts = append(parts, fmt.Sprintf("%s (%s)", sp.Name, sp.Kind))
 		}
 	}
-	a.record(r, evAction, "Created client %q (%s) with tunnels %s", rec.Label, rec.ID, strings.Join(parts, ", "))
-	a.showJoinCode(w, r, s, rec.ID, code)
+	a.record(r, evAction, "Created client %q (%s) with tunnels %s, and a join code that works for %s", rec.Label, rec.ID, strings.Join(parts, ", "), life.Text)
+	a.showJoinCode(w, r, s, rec.ID, code, life.Text)
 }
 
 // sentence makes an error read as a sentence on the page.
@@ -445,19 +478,19 @@ func sentence(err error) string {
 
 // showJoinCode keeps the code in the session and sends the browser to the
 // page that shows it once.
-func (a *App) showJoinCode(w http.ResponseWriter, r *http.Request, s *session, id, code string) {
-	a.sessions.update(s, func(s *session) { s.joinClient, s.joinCode = id, code })
+func (a *App) showJoinCode(w http.ResponseWriter, r *http.Request, s *session, id, code, life string) {
+	a.sessions.update(s, func(s *session) { s.joinClient, s.joinCode, s.joinLife = id, code, life })
 	http.Redirect(w, r, "/clients/"+id+"/join", http.StatusSeeOther)
 }
 
 func (a *App) joinPage(w http.ResponseWriter, r *http.Request, s *session) {
 	id := r.PathValue("id")
-	var code string
+	var code, life string
 	a.sessions.update(s, func(s *session) {
 		if s.joinClient == id {
-			code = s.joinCode
+			code, life = s.joinCode, s.joinLife
 		}
-		s.joinClient, s.joinCode = "", ""
+		s.joinClient, s.joinCode, s.joinLife = "", "", ""
 	})
 	c, ok := a.cfg.Backend.ClientStatus(id)
 	if !ok {
@@ -469,9 +502,10 @@ func (a *App) joinPage(w http.ResponseWriter, r *http.Request, s *session) {
 		return
 	}
 	a.render(w, http.StatusOK, "joined", pageData{Title: "Join command", SignedIn: true, Data: struct {
-		Client  server.ClientStatus
-		Command string
-	}{c, fmt.Sprintf("sudo dari join %s %s", a.cfg.Backend.Domain(), code)}})
+		Client   server.ClientStatus
+		Command  string
+		Lifetime string
+	}{c, fmt.Sprintf("sudo dari join %s %s", a.cfg.Backend.Domain(), code), life}})
 }
 
 // The client page.
@@ -481,6 +515,7 @@ type clientData struct {
 	SuggestPort int
 	Ports       string
 	Add         tunnelRow
+	Lifetimes   []joinLifetime
 }
 
 func (a *App) clientPage(w http.ResponseWriter, r *http.Request, s *session) {
@@ -493,7 +528,7 @@ func (a *App) showClient(w http.ResponseWriter, status int, id, errText string, 
 		a.notFound(w, "There is no such client.")
 		return
 	}
-	d := clientData{Client: c, SuggestPort: a.cfg.Backend.SuggestPort(), Ports: a.cfg.Backend.TCPPorts().String()}
+	d := clientData{Client: c, SuggestPort: a.cfg.Backend.SuggestPort(), Ports: a.cfg.Backend.TCPPorts().String(), Lifetimes: joinLifetimes}
 	d.Add = tunnelRow{Kind: proto.KindWeb, Port: portText(d.SuggestPort)}
 	if add != nil {
 		d.Add = *add
@@ -515,13 +550,19 @@ func (a *App) issueJoinCode(w http.ResponseWriter, r *http.Request, s *session) 
 	if !ok {
 		return
 	}
-	code, err := a.cfg.Backend.IssueJoinCode(c.ID)
+	r.ParseForm()
+	life, err := parseLifetime(r.PostFormValue("expires"))
+	if err != nil {
+		a.showClient(w, http.StatusUnprocessableEntity, c.ID, err.Error(), nil)
+		return
+	}
+	code, err := a.cfg.Backend.IssueJoinCode(c.ID, life.D)
 	if err != nil {
 		a.showClient(w, http.StatusInternalServerError, c.ID, sentence(err), nil)
 		return
 	}
-	a.record(r, evAction, "Issued a new join code for client %q (%s)", c.Label, c.ID)
-	a.showJoinCode(w, r, s, c.ID, code)
+	a.record(r, evAction, "Issued a new join code for client %q (%s), which works for %s", c.Label, c.ID, life.Text)
+	a.showJoinCode(w, r, s, c.ID, code, life.Text)
 }
 
 func (a *App) setClientDisabled(disabled bool) ctxHandler {

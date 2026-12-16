@@ -91,7 +91,10 @@ sudo dari join tunnel.example.com dari_k7f2q9_4XJ9TQ2M8RVN6WBCHD3PJ5KAEY
 
 - The code is the client ID and 128 random bits.
 - The server stores only a SHA-256 hash of it, and compares in constant time.
-- It works **once**, and expires after **24 hours**.
+- It works **once**, and expires after **24 hours**. The admin can pick
+  3, 7 or 30 days instead, for someone who will join later. A longer life
+  gives anyone who intercepts the code longer to use it first, so pick the
+  shortest that works.
 - The page shows it once. A new code can be issued on the client's page.
 
 To join, the client makes a new key pair, saves it, and signs in with the

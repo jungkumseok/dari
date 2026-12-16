@@ -7,6 +7,10 @@
 <div class="panel-body">
 <label class="short">Label <input type="text" name="label" value="{{.Data.Label}}" placeholder="thinkpad" maxlength="64" required autofocus></label>
 <p class="hint">A name for the machine. It's only shown to you.</p>
+<label class="short">Join code works for <select name="expires">{{range .Data.Lifetimes}}
+<option value="{{.Value}}"{{if eq .Value $.Data.Lifetime}} selected{{end}}>{{.Text}}</option>{{end}}
+</select></label>
+<p class="hint">Pick a longer time if someone else will run the join command later. The code still works only once.</p>
 </div>
 </section>
 

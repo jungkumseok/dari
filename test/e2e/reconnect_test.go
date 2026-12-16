@@ -177,7 +177,7 @@ func (f *fleet) with(via *relay, tune func(*client.Config)) *fleet {
 		{Name: web1, Kind: proto.KindWeb},
 		{Name: pass, Kind: proto.KindPassthrough},
 		{Name: tcp1, Kind: proto.KindTCP, Port: f.tcpPt},
-	})
+	}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

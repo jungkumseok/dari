@@ -130,6 +130,10 @@ td.actions { width: 1%; }
 .client-actions { display: flex; flex-direction: column; gap: .5rem; min-width: 11rem; }
 .client-actions form { margin: 0; }
 .client-actions button, .client-actions .button { width: 100%; text-align: center; box-sizing: border-box; }
+/* The new code's lifetime sits on its button, as one control. */
+.client-actions form.issue-code { display: flex; flex-direction: column; }
+.issue-code select { margin: 0; font-size: .85rem; padding: .3rem .5rem; border-color: var(--accent); border-bottom-style: dashed; border-radius: .35rem .35rem 0 0; color: var(--muted); }
+.issue-code button { border-top: none; border-radius: 0 0 .35rem .35rem; }
 
 /* Adding a tunnel: the last part of the tunnel list, where the new row goes. */
 .add-tunnel { border-top: 1px dashed var(--line); border-radius: 0 0 .7rem .7rem; background: color-mix(in srgb, var(--accent) 4%, var(--card)); padding: .9rem 1rem 1rem; }
@@ -164,6 +168,7 @@ td.actions { width: 1%; }
 .panel-note { margin: 0; padding: .7rem 1rem; color: var(--muted); font-size: .9rem; border-bottom: 1px solid var(--line); }
 .hint { margin: .3rem 0 0; color: var(--muted); font-size: .85rem; }
 label.short { max-width: 22rem; margin: 0; }
+.hint + label { margin-top: 1.1rem; }
 .lead { margin-top: 0; }
 .form-actions { display: flex; gap: .6rem; justify-content: flex-end; align-items: center; flex-wrap: wrap; margin: 1rem 0; }
 .form-actions.start { justify-content: flex-start; }

@@ -237,20 +237,22 @@ get a one-time command to run on it. The examples register a laptop labelled
 3. Fill in the form:
 
    - **Label**: `thinkpad`. The label is only for you.
+   - **Join code works for**: 24 hours unless you change it. Pick 3, 7 or
+     30 days if someone else will run the join command later.
    - First tunnel: **Subdomain** `blog`, **Type** Web.
    - Click **Add another tunnel**. **Subdomain** `ssh`, **Type** TCP,
      **Public port** `20022`. The port must be in the server's TCP range,
      20000–20099 by default; the form suggests a free one.
 
-4. Click **Create**. The page shows the join command:
+4. Click **Create client**. The page shows the join command:
 
    ```text
    sudo dari join tunnel.example.com dari_k7f2q9_4XJ9TQ2M8RVN6WBCHD3PJ5KAEY
    ```
 
-   Copy it now. It is shown only once, works once, and expires in 24 hours.
-   If it's lost or expires, open the client's page and click **Issue a join
-   code** for a new one.
+   Copy it now. It is shown only once, works once, and expires after the
+   time you picked. If it's lost or expires, open the client's page, pick
+   how long the new code works, and click **Issue a join code**.
 
 The tunnels get these public addresses:
 

@@ -11,10 +11,15 @@
 <dt>Version</dt><dd data-client-version="{{$c.ID}}">{{$c.Version}}</dd>
 <dt>Address</dt><dd data-client-address="{{$c.ID}}">{{$c.Address}}</dd>
 <dt>Last seen</dt><dd data-client-seen="{{$c.ID}}">{{when $c.LastSeen}}</dd>
-{{if $c.JoinPending}}<dt>Join code</dt><dd>A join code is waiting to be used.</dd>{{end}}
+{{if $c.JoinPending}}<dt>Join code</dt><dd>A join code is waiting to be used, until {{when $c.JoinExpires}}.</dd>{{end}}
 </dl>
 <div class="client-actions">
-<form method="post" action="/clients/{{$c.ID}}/join-code"><button class="secondary" data-confirm="Issue a new join code for {{$c.Label}}? The current machine keeps working until a machine joins with the new code.">Issue a join code</button></form>
+<form method="post" action="/clients/{{$c.ID}}/join-code" class="issue-code">
+<select name="expires" aria-label="How long the new join code works">{{range .Data.Lifetimes}}
+<option value="{{.Value}}">Works for {{.Text}}</option>{{end}}
+</select>
+<button class="secondary" data-confirm="Issue a new join code for {{$c.Label}}? The current machine keeps working until a machine joins with the new code.">Issue a join code</button>
+</form>
 {{if eq $c.State "disabled"}}<form method="post" action="/clients/{{$c.ID}}/enable"><button class="secondary">Enable client</button></form>
 {{else}}<form method="post" action="/clients/{{$c.ID}}/disable"><button class="secondary" data-confirm="Disable {{$c.Label}}? Its connection closes, and its tunnels stay assigned.">Disable client</button></form>{{end}}
 <a href="/clients/{{$c.ID}}/delete" class="button danger">Delete client</a>

@@ -28,8 +28,8 @@ type Backend interface {
 	SuggestPort() int
 	Status() []server.ClientStatus
 	ClientStatus(id string) (server.ClientStatus, bool)
-	CreateClient(label string, specs []server.TunnelSpec) (server.ClientRecord, string, error)
-	IssueJoinCode(clientID string) (string, error)
+	CreateClient(label string, specs []server.TunnelSpec, lifetime time.Duration) (server.ClientRecord, string, error)
+	IssueJoinCode(clientID string, lifetime time.Duration) (string, error)
 	SetClientDisabled(id string, disabled bool) error
 	DeleteClient(id string) (server.ClientRecord, error)
 	AddTunnel(clientID string, sp server.TunnelSpec) (server.TunnelRecord, error)

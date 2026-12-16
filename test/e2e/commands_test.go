@@ -120,7 +120,7 @@ func TestCommands(t *testing.T) {
 		{Name: "app1", Kind: proto.KindWeb},
 		{Name: "app2", Kind: proto.KindPassthrough},
 		{Name: "ssh1", Kind: proto.KindTCP, Port: s.ports.Min},
-	})
+	}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestCommands(t *testing.T) {
 	if err != nil || id == nil {
 		t.Fatalf("reading identity.json: %v", err)
 	}
-	code2, _ := s.srv.IssueJoinCode(rec.ID) // a code that is still waiting
+	code2, _ := s.srv.IssueJoinCode(rec.ID, 0) // a code that is still waiting
 	c.stopService()
 	secrets := map[string]string{
 		"join code":                  code,

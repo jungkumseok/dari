@@ -23,9 +23,11 @@ type session struct {
 	used    time.Time
 	// pendingTOTP is a new TOTP secret waiting for its first code.
 	pendingTOTP string
-	// joinCode is a join command to show once, for joinClient.
+	// joinCode is a join command to show once, for joinClient. joinLife
+	// says how long it works, as the form offered it.
 	joinCode   string
 	joinClient string
+	joinLife   string
 }
 
 type sessions struct {

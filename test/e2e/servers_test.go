@@ -35,14 +35,14 @@ func TestSeveralServers(t *testing.T) {
 	_, homeCode, err := home.srv.CreateClient("laptop", []server.TunnelSpec{
 		{Name: "app1", Kind: proto.KindWeb},
 		{Name: "echo", Kind: proto.KindTCP, Port: home.ports.Min},
-	})
+	}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, workCode, err := work.srv.CreateClient("work-laptop", []server.TunnelSpec{
 		{Name: "app1", Kind: proto.KindWeb},
 		{Name: "files", Kind: proto.KindTCP, Port: work.ports.Min},
-	})
+	}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestSeveralServers(t *testing.T) {
 func TestClientUpgradeFromV01(t *testing.T) {
 	t.Parallel()
 	s := newStoreServer(t)
-	rec, code, err := s.srv.CreateClient("old-laptop", []server.TunnelSpec{{Name: "app1", Kind: proto.KindWeb}})
+	rec, code, err := s.srv.CreateClient("old-laptop", []server.TunnelSpec{{Name: "app1", Kind: proto.KindWeb}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
