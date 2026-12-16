@@ -1,7 +1,18 @@
 # The package's changelog, in chglog's format; nfpm turns it into
 # /usr/share/doc/dari/changelog.gz. Add an entry for each release.
-- semver: 0.2.2-1
+- semver: 0.2.3-1
   # Later than the last entry's date, which lintian requires.
+  date: 2026-12-16T12:00:00Z
+  packager: Kumseok Jung <dev@jungabyte.com>
+  changes:
+    - note: "Admin web app: a join code can work for 3, 7 or 30 days, not just 24 hours."
+    - note: "Pick the time on the New client page, or beside Issue a join code."
+    - note: "The default is still 24 hours, and 30 days is the most."
+    - note: "The join command page and the client's page say when the code expires."
+  deb:
+    distributions: [unstable]
+    urgency: medium
+- semver: 0.2.2-1
   date: 2026-12-15T12:00:00Z
   packager: Kumseok Jung <dev@jungabyte.com>
   changes:
